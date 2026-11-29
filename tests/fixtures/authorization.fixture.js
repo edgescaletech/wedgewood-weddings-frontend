@@ -63,7 +63,7 @@ export async function expectVenue(page, venue) {
 export async function expectRoleUI(page, canPublish) {
   await expect(page.getByRole("link", { name: "Goals & budgets" }).first()).toBeVisible();
   await expect(page.getByRole("combobox", { name: /^Role for / }).first()).toBeEnabled();
-  const publish = page.getByRole("button", { name: /Schedule synced to ADP/ });
+  const publish = page.locator("#btn-publish-adp");
   if (canPublish)
     await expect(publish).toBeEnabled();
   else

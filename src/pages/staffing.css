@@ -1525,11 +1525,11 @@
 
     .labor-plan-row {
       display: grid;
-      grid-template-columns: 240px 1fr;
+      grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
       padding: 14px 0;
       border-bottom: 1px solid #f1f5f9;
-      gap: 20px;
-      align-items: flex-start;
+      gap: 24px;
+      align-items: center;
     }
 
     .labor-plan-row.monthly-row {
@@ -1561,8 +1561,9 @@
 
     .metric-header-line {
       display: flex;
-      justify-content: space-between;
-      align-items: baseline;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
     }
 
     .metric-cat-name {
@@ -1572,7 +1573,7 @@
     }
 
     .metric-target-ratio {
-      font-size: 13px;
+      font-size: 20px;
       font-weight: 800;
       color: #0f172a;
     }
@@ -2132,3 +2133,15 @@
 /* Verification warnings do not change venue access or remove cached schedules. */
 .sync-unverified-badge { display: inline-block; margin: 4px; padding: 2px 6px; border-radius: 4px; background: #fffbeb; color: #92400e; font-size: 11px; font-weight: 600; }
 .event-sync-warning { padding: 12px 16px; border: 1px solid #fcd34d; border-radius: 6px; background: #fffbeb; color: #92400e; font-size: 13px; }
+
+    @media (max-width: 760px) {
+      .labor-goals-accordion .labor-plan-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+      }
+    }
+    @media (max-width: 480px) {
+      .labor-goals-accordion .labor-metrics-container {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }

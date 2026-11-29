@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { API_BASE_URL } from '../config.js';
-import { transformTargetsToVenuesData } from '../utils/goals-transform.js';
+import { transformPeriodRangeToVenuesData } from '../utils/goals-transform.js';
+import { periodLabel, displayDate } from '../utils/accounting-ranges.js';
+import AccountingRangePicker from './AccountingRangePicker.jsx';
 import './labor-targets.css';
 
 const apiBase = API_BASE_URL || '';
@@ -12,17 +14,11 @@ const TARGETS_URL = `${apiBase}/api/labor-goals/targets`;
 
 // Sample template CSV for Wedgewood venues
 const CSV_TEMPLATE = `Venue,Month,FOH guests per labor hour,BOH guests per labor hour
-Boulder Ridge,2027-01,2.23,3.51
-Boulder Ridge,2027-02,2.22,3.69
-Carmel Fields,2027-01,2.33,4.04
-Eagle Ridge,2027-01,2.69,4.33
-Clayton House,2027-01,2.50,3.82
-Galway Downs,2027-01,2.15,3.76
-Fallbrook Estate,2027-01,2.44,5.83`;
+${Array.from({ length: 12 }, (_, i) => `Boulder Ridge,2027-${String(i + 1).padStart(2, '0')},2.23,3.51`).join('\n')}`;
 
 // Sample template CSV for Wedgewood 4-4-5 Accounting Periods
 const ACCOUNTING_PERIODS_TEMPLATE = `Year,Period Number,Period Key,Month Name,Start Date,End Date,Weeks Count,Days Count
-2026,1,2026-01,January,2026-01-01,2026-02-01,5,32
+2026,1,2026-01,January,2026-01-01,2026-02-01,4.6,32
 2026,2,2026-02,February,2026-02-02,2026-03-01,4,28
 2026,3,2026-03,March,2026-03-02,2026-04-05,5,35
 2026,4,2026-04,April,2026-04-06,2026-05-03,4,28
@@ -33,7 +29,7 @@ const ACCOUNTING_PERIODS_TEMPLATE = `Year,Period Number,Period Key,Month Name,St
 2026,9,2026-09,September,2026-08-31,2026-10-04,5,35
 2026,10,2026-10,October,2026-10-05,2026-11-01,4,28
 2026,11,2026-11,November,2026-11-02,2026-11-29,4,28
-2026,12,2026-12,December,2026-11-30,2026-12-31,5,32`;
+2026,12,2026-12,December,2026-11-30,2026-12-31,4.6,32`;
 
 
 const INITIAL_VENUES_DATA = [
@@ -195,7 +191,17 @@ export default function AdminGoalsPage() {
   const [showHistory, setShowHistory] = useState(false);
   const [pastedCSV, setPastedCSV] = useState('');
   const [activeTab, setActiveTab] = useState('12m'); // '12m', '3m', '1m', 'custom'
-  const [selectedYear, setSelectedYear] = useState(2026);
+  const [customFrom, setCustomFrom] = useState('');
+  const [customThrough, setCustomThrough] = useState('');
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const [report, setReport] = useState({ availablePeriods: [], periods: [], reportingTimezone: '', asOfDate: '', selectionError: '' });
+  const queryFrom = activeTab === 'custom' ? customFrom : '';
+  const queryThrough = activeTab === 'custom' ? customThrough : '';
+  const preset = { '1m': 'last1', '3m': 'last3', '12m': 'last12' }[activeTab] || 'last12';
+  const requestKey = activeTab === 'custom' ? `custom:${queryFrom}/${queryThrough}` : preset;
+  const periods = report.availablePeriods;
+  const reportingTimezone = report.reportingTimezone;
+  const today = report.asOfDate;
   const [selectedRegion, setSelectedRegion] = useState('All regions');
   const [selectedVenue, setSelectedVenue] = useState('all');
   const [dataSource, setDataSource] = useState('live'); // 'live' or 'examples'
@@ -204,15 +210,24 @@ export default function AdminGoalsPage() {
   // Dynamic DB state
   const [dbVenues, setDbVenues] = useState([]);
   const [dbTargets, setDbTargets] = useState([]);
+  const [loadedRange, setLoadedRange] = useState('');
   const [loadingTargets, setLoadingTargets] = useState(true);
   const [targetsError, setTargetsError] = useState('');
   const targetsRequest = useRef(null);
+  const selectedPeriods = useMemo(() => loadedRange === requestKey && !targetsError ? report.periods : [], [loadedRange, requestKey, targetsError, report]);
+  const rangeError = loadedRange === requestKey ? report.selectionError : '';
+  const calendarLoading = loadingTargets && periods.length === 0;
+  const fromPeriod = selectedPeriods[0]?.periodKey || '';
+  const throughPeriod = selectedPeriods.at(-1)?.periodKey || '';
+  const rangeLabel = selectedPeriods.length ? `${periodLabel(selectedPeriods[0])}${selectedPeriods.length > 1 ? ` – ${periodLabel(selectedPeriods.at(-1))}` : ''} · ${displayDate(selectedPeriods[0].startDate)} – ${displayDate(selectedPeriods.at(-1).endDate)}` : '';
+
 
   // Upload type: 'labor_targets' or 'accounting_periods'
   const [uploadType, setUploadType] = useState('labor_targets');
 
   // Upload state
   const [uploading, setUploading] = useState(false);
+  const [uploadErrors, setUploadErrors] = useState([]);
   const [uploadResult, setUploadResult] = useState(null);  // { imported, updated, skipped, errors[] }
   const [toast, setToast] = useState(null);
   useEffect(() => {
@@ -244,41 +259,54 @@ export default function AdminGoalsPage() {
     }
   }
 
-  // ── Load Targets from API ─────────────────────────────────────────────────
-  const loadTargets = useCallback(async () => {
+  // Upload callbacks invalidate current data instead of calling a closure that
+  // captured the year/range at upload start. Effects always read today's selection.
+  const loadTargets = useCallback(() => setRefreshRevision(value => value + 1), []);
+  useEffect(() => { loadVenues(); }, []);
+
+  useEffect(() => {
     targetsRequest.current?.abort();
     const controller = new AbortController();
     targetsRequest.current = controller;
     const isCurrent = () => targetsRequest.current === controller && !controller.signal.aborted;
-    setLoadingTargets(true);
-    setTargetsError('');
     setDbTargets([]);
-    try {
-      const url = `${TARGETS_URL}?year=${selectedYear}`;
-      const res = await fetch(url, { credentials: 'include', signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      if (!Array.isArray(data.targets)) throw new Error('Invalid targets response');
-      if (isCurrent()) setDbTargets(data.targets);
-    } catch (e) {
-      if (isCurrent()) setTargetsError('Could not load labor targets. Please try again.');
-    } finally {
-      if (isCurrent()) setLoadingTargets(false);
-    }
-  }, [selectedYear]);
+    setTargetsError('');
+    setLoadingTargets(true);
+    (async () => {
+      try {
+        const query = activeTab === 'custom' && queryFrom && queryThrough
+          ? new URLSearchParams({ fromPeriod: queryFrom, throughPeriod: queryThrough })
+          : new URLSearchParams({ preset });
+        const response = await fetch(`${TARGETS_URL}?${query}`, { credentials: 'include', signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load labor targets. Please try again.');
+        if (!Array.isArray(data.targets) || !Array.isArray(data.periods) || !Array.isArray(data.availablePeriods) || typeof data.asOfDate !== 'string') throw new Error('Invalid targets response');
+        if (!isCurrent()) return;
+        setReport(data);
+        setDbTargets(data.targets);
+        setLoadedRange(requestKey);
+        const defaults = data.periods.length ? data.periods : data.availablePeriods.slice(-12);
+        setCustomFrom(value => value || defaults[0]?.periodKey || '');
+        setCustomThrough(value => value || defaults.at(-1)?.periodKey || '');
+      } catch (error) {
+        if (isCurrent()) setTargetsError(error.message === 'Invalid targets response' || error instanceof TypeError ? 'Could not load labor targets. Please try again.' : error.message);
+      } finally { if (isCurrent()) setLoadingTargets(false); }
+    })();
+    return () => controller.abort();
+  }, [activeTab, queryFrom, queryThrough, preset, requestKey, refreshRevision]);
 
+  // The server supplies the next reporting-midnight delay, including DST.
+  // This is one scheduled refresh, not browser-side completion logic or polling.
   useEffect(() => {
-    loadVenues();
-  }, []);
-
-  useEffect(() => {
-    loadTargets();
-    return () => targetsRequest.current?.abort();
-  }, [loadTargets]);
+    if (!Number.isFinite(report.refreshAfterSeconds) || report.refreshAfterSeconds <= 0) return undefined;
+    const timer = window.setTimeout(loadTargets, Math.min(report.refreshAfterSeconds, 90_001) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [report, loadTargets]);
 
   const handleSwitchUploadType = (type) => {
     setUploadType(type);
     setUploadResult(null);
+    setUploadErrors([]);
 
     setPastedCSV('');
   };
@@ -294,6 +322,7 @@ export default function AdminGoalsPage() {
   async function submitUpload(fetchInit) {
     setUploading(true);
     setUploadResult(null);
+    setUploadErrors([]);
 
     try {
       const res = await fetch(activeUrl, {
@@ -310,16 +339,19 @@ export default function AdminGoalsPage() {
       }
 
       if (!res.ok) {
+        setUploadResult(null);
+        setUploadErrors(Array.isArray(json?.errors) ? json.errors : []);
         const errorMsg = json?.error || (text ? `Server error (${res.status}): ${text}` : `HTTP ${res.status} ${res.statusText}`);
         setToast({ message: errorMsg, error: true });
       } else if (!json) {
         setToast({ message: 'The server returned no import result. Try again.', error: true });
       } else {
+        setUploadErrors([]);
         setUploadResult(json);
         // Refresh targets and venues dynamically right after upload
         loadTargets();
         loadVenues();
-        setToast({ message: `Import complete. ${json.imported} imported, ${json.updated ?? 0} updated, ${json.skipped} skipped.` });
+        setToast({ message: `Import complete. ${json.imported} rows saved. Imported data is now read-only.` });
         setImportHistory(prev => [
           {
             ts: new Date().toLocaleString(),
@@ -391,12 +423,9 @@ export default function AdminGoalsPage() {
   };
 
   // ── Group and transform DB targets into cards ───────────────────────────
-  const dynamicVenuesData = useMemo(() => {
-    if (dataSource === 'examples') {
-      return INITIAL_VENUES_DATA;
-    }
-    return transformTargetsToVenuesData(dbTargets, selectedYear);
-  }, [dbTargets, dataSource, selectedYear]);
+  const dynamicVenuesData = useMemo(() =>
+    transformPeriodRangeToVenuesData(loadedRange === requestKey ? dbTargets : [], selectedPeriods, activeTab === '1m'),
+    [dbTargets, loadedRange, selectedPeriods, activeTab, requestKey]);
 
   // Dynamic available regions
   const availableRegions = useMemo(() => {
@@ -418,90 +447,12 @@ export default function AdminGoalsPage() {
     return source.filter(v => v.region === selectedRegion);
   }, [dynamicVenuesData, dbVenues, selectedRegion, dataSource]);
 
-  // Filtered venues to display
-  // ── Compute which months to show based on the active pill tab ────────────
-  // The Wedgewood year runs Nov (prior year) – Oct (selected year).
-  // Month numbers here are 1-based calendar months (Jan=1 … Dec=12).
-  // periodDetailsRows for a year are built Jan–Dec (months 1–12).
-  //
-  // "Last 12 months" = all 12 months (default, no filtering)
-  // "Last 3 months"  = last 3 months that have *any* data (result or target)
-  // "Last month"     = last 1 month that has any data
-  // "custom"         = all months (until a date picker is wired)
-  const monthWindow = useMemo(() => {
-    // Returns a Set of monthNums (1-12) that should be visible.
-    // null = show all.
-    if (activeTab === '12m' || activeTab === 'custom' || activeTab === 'month') {
-      return null; // show all 12 months
-    }
-
-    // Determine the latest month index (1-12) to anchor "Last 3 months" or "Last month".
-    // 1) Find the latest month that has any Actual/Forecast/Target in dynamicVenuesData
-    let maxMonthWithData = 0;
-    for (const v of dynamicVenuesData) {
-      if (v.periodDetailsRows) {
-        for (const r of v.periodDetailsRows) {
-          if (r.fohResult != null || r.fohTarget != null) {
-            if (r.monthNum > maxMonthWithData) {
-              maxMonthWithData = r.monthNum;
-            }
-          }
-        }
-      }
-    }
-
-    // If no data found yet, default to October (month 10) for 2026/2027 Wedgewood calendar, or current month
-    const anchorMonth = maxMonthWithData > 0 ? maxMonthWithData : (new Date().getMonth() + 1);
-
-    if (activeTab === '1m') {
-      return new Set([anchorMonth]);
-    }
-    if (activeTab === '3m') {
-      const months = new Set();
-      for (let i = 0; i < 3; i++) {
-        let m = anchorMonth - i;
-        if (m >= 1 && m <= 12) {
-          months.add(m);
-        }
-      }
-      return months;
-    }
-    return null;
-  }, [activeTab, dynamicVenuesData]);
-
-  // Filtered venues to display — also slices chart/table data by monthWindow
   const venuesToDisplay = useMemo(() => {
-    if (dataSource === 'live' && (loadingTargets || targetsError)) return [];
-    let base = dataSource === 'examples' ? INITIAL_VENUES_DATA : dynamicVenuesData;
-
-    base = base.filter(v => {
-      if (selectedRegion !== 'All regions' && v.region !== selectedRegion) return false;
-      if (selectedVenue !== 'all' && v.id !== selectedVenue) return false;
-      return true;
-    });
-
-    // Apply monthWindow slice to chart and table rows
-    if (monthWindow === null) return base;
-
-    return base.map(v => {
-      if (!v.periodDetailsRows) return v;
-      const filteredRows = v.periodDetailsRows.filter(r => monthWindow.has(r.monthNum));
-      const filteredFoh = (v.fohChartPoints || []).filter(p => monthWindow.has(p.idx + 1));
-      const filteredBoh = (v.bohChartPoints || []).filter(p => monthWindow.has(p.idx + 1));
-      // Re-index so the chart x-positions are contiguous
-      return {
-        ...v,
-        periodDetailsRows: filteredRows,
-        fohChartPoints: filteredFoh.map((p, i) => ({ ...p, idx: i })),
-        bohChartPoints: filteredBoh.map((p, i) => ({ ...p, idx: i })),
-      };
-    });
-  }, [dynamicVenuesData, selectedRegion, selectedVenue, dataSource, monthWindow, loadingTargets, targetsError]);
-
-
-
-
-
+    if (calendarLoading || rangeError || loadingTargets || targetsError) return [];
+    return dynamicVenuesData.filter(venue =>
+      (selectedRegion === 'All regions' || venue.region === selectedRegion) &&
+      (selectedVenue === 'all' || venue.id === selectedVenue));
+  }, [dynamicVenuesData, selectedRegion, selectedVenue, calendarLoading, rangeError, loadingTargets, targetsError]);
 
   return (
     <main id="labor-targets-workspace" className="ux-page labor-targets">
@@ -511,45 +462,18 @@ export default function AdminGoalsPage() {
           <p className="admin-page-subtitle">Guests per labor hour, by venue.</p>
         </div>
         <div className="labor-targets-controls">
-          <>
-            <span style={{ color: '#6b7280', fontWeight: '600', fontSize: '12px' }}>Year:</span>
-            {[2026, 2027].map(yr => (
-              <button
-                key={yr}
-                type="button"
-                onClick={() => setSelectedYear(yr)}
-                style={{
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  border: '1px solid',
-                  borderColor: selectedYear === yr ? '#166534' : '#d1d5db',
-                  background: selectedYear === yr ? '#166534' : '#ffffff',
-                  color: selectedYear === yr ? '#ffffff' : '#374151',
-                  fontWeight: selectedYear === yr ? '700' : '400',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                }}
-              >
-                {yr}
-              </button>
-            ))}
-          </>
-        <button type="button" className={showUpload ? undefined : "primary"}
-          aria-expanded={showUpload} onClick={() => setShowUpload(!showUpload)}>
-          {showUpload ? "Close upload" : "Upload targets"}
-        </button>
+          <button type="button" className={showUpload ? undefined : "primary"}
+            aria-expanded={showUpload} onClick={() => setShowUpload(!showUpload)}>
+            {showUpload ? "Close upload" : "Upload targets"}
+          </button>
         </div>
       </header>
-      {toast && (
-        <div className="ux-toast" role={toast.error ? "alert" : "status"}>{toast.message}</div>
-      )}
-
-        {/* Collapsible Upload targets Card */}
-        {showUpload && (
-          <section className="upload-targets-card">
-            <div className="upload-card-header">
-              <h2 className="upload-card-title">Upload data</h2>
-              <button
+      {toast && <div className="ux-toast" role={toast.error ? "alert" : "status"}>{toast.message}</div>}
+      {showUpload && (
+        <section className="upload-targets-card">
+          <div className="upload-card-header">
+            <h2 className="upload-card-title">Upload data</h2>
+            <button
                 type="button"
                 className="btn-card-close"
                 onClick={() => setShowUpload(false)}
@@ -580,15 +504,20 @@ export default function AdminGoalsPage() {
 
             <div className="upload-overwrite-banner">
               <div className="banner-lead">
-                Applying this upload overwrites existing {uploadType === 'labor_targets' ? 'targets' : 'period dates'}.
+                {uploadType === 'labor_targets' ? 'Import one complete year. Successful imports cannot be changed.' : 'Import complete accounting years. Successful imports cannot be changed.'}
               </div>
               <div className="banner-sub">
                 {uploadType === 'labor_targets'
-                  ? 'Rows match on venue name and accounting month. A row whose venue is not found is skipped and listed below.'
-                  : 'Rows match on period key (e.g. 2026-01) and update calendar start and end dates. Weeks and days count are auto-calculated if omitted.'}
+                  ? 'Include all 12 months for each included venue. Existing years cannot be uploaded again. Any invalid row rejects the entire file; correct it and retry. Blank targets mean unavailable. Venue details are not changed.'
+                  : 'Include all 12 periods for each new year. Multiple years can be uploaded together. Decimal weeks follow inclusive days divided by 7, rounded to one decimal. Any invalid row or existing year rejects the entire file; no data is saved.'}
               </div>
             </div>
 
+            {uploadErrors.length > 0 && (
+              <div role="alert"><strong>Upload rejected. No data was saved.</strong>
+                <ul>{uploadErrors.map((message, i) => <li key={i}>{message}</li>)}</ul>
+              </div>
+            )}
             {/* Result banner */}
             {uploadResult && (
               <div style={{
@@ -762,6 +691,11 @@ export default function AdminGoalsPage() {
           </button>
         </div>
 
+        {activeTab === 'custom' && <AccountingRangePicker periods={periods} from={customFrom} through={customThrough} today={today} onFrom={setCustomFrom} onThrough={setCustomThrough} />}
+        {calendarLoading && <p role="status">Loading accounting report…</p>}
+        {!calendarLoading && rangeError && <div role="alert"><p>{rangeError}</p><button type="button" onClick={loadTargets}>Retry</button></div>}
+        {!rangeError && selectedPeriods.some(p => p.endDate >= today) && <p role="status">This range includes an in-progress or future accounting period. Results may be incomplete; available targets are shown.</p>}
+
         {/* Filters Card - Exactly 2 clean dropdown columns matching Prototype Screenshot 1 */}
         <div className="filters-bar-card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
           <div className="filter-field-group">
@@ -808,9 +742,8 @@ export default function AdminGoalsPage() {
             </div>
             <div className="region-meta-sub">
               {venuesToDisplay.length} venue{venuesToDisplay.length === 1 ? '' : 's'} ·{' '}
-              {selectedYear === 2026
-                ? `Jan ${selectedYear} – Dec ${selectedYear} · Actual & Forecast`
-                : `Nov ${selectedYear - 1} – Oct ${selectedYear} · Finance targets`}
+              {rangeLabel}
+              {rangeLabel && <span> · Accounting periods · {reportingTimezone}</span>}
             </div>
 
             <div className="region-legend" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px', margin: '10px 0 6px 0', fontSize: '12px' }}>
@@ -827,7 +760,7 @@ export default function AdminGoalsPage() {
               <span style={{ color: '#6b7280' }}>...... Estimated target</span>
             </div>
             <div style={{ fontSize: '11.5px', color: '#6b7280', margin: '4px 0 16px 0' }}>
-              Finance reports actuals by accounting month. Hollow points show estimates. The {selectedYear} target line uses Finance’s hours at target. Gaps indicate an unavailable target.
+              Targets follow the uploaded accounting calendar. Actual results remain unavailable until supplied by the reporting integration. Gaps indicate an unavailable target. {activeTab === '1m' && 'Weekly detail repeats the accounting month target; it is not a separately measured weekly result.'}
             </div>
           </div>
 
@@ -838,8 +771,8 @@ export default function AdminGoalsPage() {
               <button type="button" onClick={loadTargets}>Retry</button>
             </div>
           )}
-          {dataSource === 'live' && !loadingTargets && !targetsError && venuesToDisplay.length === 0 && (
-            <p role="status">No labor targets available for the selected year and filters.</p>
+          {dataSource === 'live' && !calendarLoading && !rangeError && !loadingTargets && !targetsError && venuesToDisplay.length === 0 && (
+            <p role="status">No labor targets available for the selected accounting range and filters.</p>
           )}
 
           {/* Venue Cards */}
@@ -997,7 +930,7 @@ export default function AdminGoalsPage() {
                     >
                       <span style={{ fontSize: '11px' }}>{isFinanceTargetsOpen ? '▼' : '▶'}</span>
                       <span style={{ fontWeight: '700', fontSize: '13px', color: '#111827' }}>
-                        {selectedYear} Finance hours at target · {venue.name}
+                        Finance targets · {venue.name}
                       </span>
                     </button>
 
@@ -1017,22 +950,18 @@ export default function AdminGoalsPage() {
                           <tbody>
                             {venue.monthlyFinanceRows ? (
                               venue.monthlyFinanceRows.map((m) => (
-                                <tr key={m.monthNum}>
-                                  <td>{m.monthName}</td>
+                                <tr key={m.periodKey}>
+                                  <td>{m.shortName}</td>
                                   <td className="col-num">{m.foh != null ? m.foh.toFixed(2) : '—'}</td>
                                   <td className="col-num">{m.boh != null ? m.boh.toFixed(2) : '—'}</td>
                                 </tr>
                               ))
                             ) : null}
-                            <tr className="total-row">
-                              <td>Full year</td>
-                              <td className="col-num">{venue.annualFOHTarget != null ? venue.annualFOHTarget.toFixed(2) : '—'}</td>
-                              <td className="col-num">{venue.annualBOHTarget != null ? venue.annualBOHTarget.toFixed(2) : '—'}</td>
-                            </tr>
+
                           </tbody>
                         </table>
                         <div className="finance-hours-footnote">
-                          Source: Finance’s {selectedYear} hours at target. A dash marks a value Finance left blank.
+                          Source: Finance’s uploaded monthly targets. A dash marks a value Finance left blank.
                         </div>
                       </div>
                     )}
@@ -1048,12 +977,16 @@ export default function AdminGoalsPage() {
 
 // ── Prototype Trend Chart with Y-axis markers and dots ───────────────────────
 function PrototypeTrendChart({ points = [], target = null, minVal = 1.5, maxVal = 4.5, yTicks = [4.5, 3.5, 2.5, 1.5] }) {
+  const values = points.flatMap(point => [point.val, point.target]).filter(value => value != null && Number.isFinite(value));
+  minVal = Math.min(minVal, ...values);
+  maxVal = Math.max(maxVal, ...values);
+  yTicks = [maxVal, minVal + (maxVal - minVal) * 2 / 3, minVal + (maxVal - minVal) / 3, minVal];
   const width = 420;
-  const height = 130;
+  const height = 160;
   const paddingLeft = 38;
   const paddingRight = 16;
   const paddingTop = 12;
-  const paddingBottom = 26;
+  const paddingBottom = 44;
 
   const getY = (val) => {
     if (val == null) return null;
@@ -1099,6 +1032,13 @@ function PrototypeTrendChart({ points = [], target = null, minVal = 1.5, maxVal 
         />
       )}
 
+      {/* Monthly targets use their own values, including changes across years. */}
+      {points.map((point, index) => point.target == null ? null : (
+        <g key={`target-${index}`}>
+          <line x1={getX(index)} x2={getX(Math.min(index + 1, points.length - 1))} y1={getY(point.target)} y2={getY(point.target)} stroke="#374151" strokeWidth="1.5" strokeDasharray="4 3"><title>{point.label}: target {point.target.toFixed(2)}</title></line>
+          <circle cx={getX(index)} cy={getY(point.target)} r="2" fill="#374151"><title>{point.label}: target {point.target.toFixed(2)}</title></circle>
+        </g>
+      ))}
       {/* Missing data state when actual performance data is not yet available */}
       {validPoints.length === 0 && (
         <text
@@ -1127,13 +1067,11 @@ function PrototypeTrendChart({ points = [], target = null, minVal = 1.5, maxVal 
         const cx = getX(idx);
         if (p.val == null) {
           return (
-            <text key={idx} x={cx} y={height - 6} textAnchor="middle" fontSize="9" fill="#9ca3af">
-              {p.label.split(' ')[0]}
-            </text>
+            <ChartPeriodLabel key={idx} label={p.label} x={cx} y={height - 22} />
           );
         }
         const cy = getY(p.val);
-        const isAbove = target != null ? p.val >= target : true;
+        const isAbove = p.target != null ? p.val >= p.target : true;
         const isForecast = p.isForecast;
 
         return (
@@ -1151,12 +1089,20 @@ function PrototypeTrendChart({ points = [], target = null, minVal = 1.5, maxVal 
             ) : (
               <circle cx={cx} cy={cy} r="3.5" fill="#b91c1c" stroke="#ffffff" strokeWidth="1" />
             )}
-            <text x={cx} y={height - 6} textAnchor="middle" fontSize="9" fill="#6b7280">
-              {p.label.split(' ')[0]}
-            </text>
+            <ChartPeriodLabel label={p.label} x={cx} y={height - 22} />
           </g>
         );
       })}
     </svg>
   );
+}
+
+function ChartPeriodLabel({ label, x, y }) {
+  const years = [...new Set(label.match(/\b\d{4}\b/g) || [])];
+  const text = label.replace(/,? \d{4}/g, '');
+  return <text x={x} y={y} textAnchor="middle" fontSize="8" fill="#63736b">
+    <title>{label}</title>
+    <tspan x={x}>{text}</tspan>
+    <tspan x={x} dy="11">{years.join('–')}</tspan>
+  </text>;
 }

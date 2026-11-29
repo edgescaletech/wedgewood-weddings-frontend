@@ -1,220 +1,59 @@
-body {
-      background-color: #f8fafc;
-      color: #0f172a;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      margin: 0;
-      padding: 0;
-    }
-
-    /* Top App Header */
-    .app-header {
-      background: #ffffff;
-      border-bottom: 1px solid #e2e8f0;
-      padding: 10px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .header-left {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-logo {
-      width: 28px;
-      height: 28px;
-      background: #15803d;
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 6px;
-      font-weight: 800;
-      font-size: 15px;
-    }
-
-    .venue-picker-header {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .venue-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .venue-sub {
-      font-size: 11px;
-      color: #64748b;
-    }
-
-    .back-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12.5px;
-      font-weight: 700;
-      color: #166534;
-      text-decoration: underline;
-      cursor: pointer;
-    }
-
-    /* Sub Navigation Tabs */
-    .sub-nav-bar {
-      background: #ffffff;
-      border-bottom: 1px solid #e2e8f0;
-      padding: 0 24px;
-      display: flex;
-      gap: 24px;
-    }
-
-    .sub-nav-tab {
-      padding: 12px 4px;
-      font-size: 13px;
-      font-weight: 600;
-      color: #64748b;
-      text-decoration: none;
-      border-bottom: 2px solid transparent;
-      cursor: pointer;
-    }
-
-    .sub-nav-tab.active {
-      color: #166534;
-      font-weight: 800;
-      border-bottom-color: #166534;
-    }
-
-    /* Main Container */
-    .goals-container {
-      max-width: 1200px;
-      margin: 24px auto;
-      padding: 0 24px;
-    }
-
-    .goals-header-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 8px;
-    }
-
-    .goals-title {
-      font-size: 22px;
-      font-weight: 800;
-      color: #0f172a;
-      margin: 0;
-    }
-
-    .section-subtitle {
-      font-size: 15px;
-      font-weight: 800;
-      color: #1e293b;
-      margin: 16px 0 12px 0;
-    }
-
-    .year-selector-wrap {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 14px;
-    }
-
-    .year-select {
-      padding: 6px 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      font-size: 13px;
-      font-weight: 600;
-      background: #ffffff;
-      color: #0f172a;
-    }
-
-    .accounting-link {
-      font-size: 12.5px;
-      font-weight: 700;
-      color: #166534;
-      text-decoration: underline;
-    }
-
-    .workbook-link {
-      font-size: 12px;
-      font-weight: 600;
-      color: #64748b;
-      text-decoration: underline;
-    }
-
-    .description-text {
-      font-size: 12px;
-      color: #64748b;
-      line-height: 1.5;
-      margin-bottom: 6px;
-    }
-
-    /* Goals Table */
-    .goals-table-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
-      overflow: hidden;
-      margin-top: 16px;
-    }
-
-    .goals-table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-      font-size: 12px;
-    }
-
-    .goals-table thead th {
-      background: #f1f5f9;
-      padding: 10px 14px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #475569;
-      border-bottom: 1px solid #e2e8f0;
-    }
-
-    .goals-table tbody td {
-      padding: 12px 14px;
-      border-bottom: 1px solid #f1f5f9;
-      color: #1e293b;
-      font-size: 12px;
-    }
-
-    .goals-table tbody tr:hover {
-      background: #fafafa;
-    }
-
-    .month-title {
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .view-weeks-link {
-      display: block;
-      font-size: 10.5px;
-      color: #166534;
-      text-decoration: underline;
-      margin-top: 2px;
-    }
-
-    .date-range-sub {
-      font-size: 10.5px;
-      color: #94a3b8;
-      display: block;
-      margin-top: 2px;
-    }
-
-    .placeholder-dash {
-      color: #94a3b8;
-    }
-
-    .staffed-note {
-      color: #94a3b8;
-      font-size: 11px;
-    }
+.goals-page { min-height:100vh; background:#f6f8f4; color:#203d34; font-family:inherit; }
+.goals-page button,.goals-page select { font:inherit; }
+.goals-page a { color:#145342; text-decoration:underline; text-underline-offset:4px; }
+.goals-page .app-header { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:22px 32px; border-bottom:1px solid #d4ded5; background:white; }
+.goals-page .header-left,.goals-page .header-right { display:flex; align-items:center; gap:22px; }
+.goals-page .brand-logo { width:44px; height:44px; background:white; border:1px solid #145342; border-radius:6px; display:grid; place-items:center; color:#145342; font-size:28px; font-weight:700; }
+.goals-page .venue-picker-header { display:flex; flex-direction:column; gap:8px; }
+.goals-page .venue-title { font-size:21px; font-weight:700; }
+.goals-page .venue-sub { font-size:15px; color:#5f7069; }
+.goals-page .simulation-tag { display:flex; flex-direction:column; text-align:right; gap:4px; font-size:14px; }
+.goals-page .draft-saved-text,.goals-page .simulation-sub { color:#5f7069 !important; }
+.goals-page .btn-header-back-schedule { border:0; color:#145342; background:transparent; text-decoration:underline; cursor:pointer; font-size:16px; }
+.goals-page .more-menu-container { position:relative; }
+.goals-page .btn-more-options { background:white; border:1px solid #c7d3c9; padding:10px 18px; border-radius:6px; color:#203d34; cursor:pointer; }
+.goals-page .more-dropdown-menu { position:absolute; right:0; top:100%; z-index:20; min-width:230px; background:white; border:1px solid #c7d3c9; border-radius:6px; box-shadow:0 4px 15px #0002; }
+.goals-page .more-menu-item { display:flex; width:100%; box-sizing:border-box; justify-content:space-between; padding:12px; color:#203d34; background:white; border:0; text-decoration:none; cursor:pointer; }
+.goals-page .more-menu-item:hover { background:#edf3ed; }
+.goals-workspace { margin:28px clamp(16px,2.7vw,48px); }
+.goals-nav { display:flex; flex-wrap:wrap; align-items:center; gap:14px; border-bottom:1px solid #d4ded5; margin-bottom:32px; }
+.goals-nav a,.goals-nav button,.goals-nav span { padding:14px 0; background:none; border:0; color:#607169; text-decoration:none; font-size:17px; }
+.goals-nav button { cursor:pointer; }
+.goals-nav [aria-current] { color:#145342; border-bottom:3px solid #145342; font-weight:700; }
+.goals-container { background:white; border:1px solid #d4ded5; border-radius:6px; padding:30px; }
+.goals-header-row { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; margin-bottom:38px; }
+.goals-header-row h1 { margin:0; font-size:30px; line-height:1.2; color:#203d34; }
+.goals-header-row a { font-size:17px; }
+.goals-container h2 { font-size:22px; margin:0 0 24px; color:#203d34; }
+.year-selector-wrap { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; margin-bottom:18px; }
+.year-selector-wrap label { display:flex; flex-direction:column; gap:5px; font-size:15px; }
+.year-selector-wrap select { min-width:150px; padding:10px 12px; color:#203d34; border:1px solid #bdcdc0; background:white; border-radius:5px; }
+.goals-page .accounting-link,.goals-page .view-weeks-link { background:transparent; border:0; color:#145342; text-decoration:underline; text-underline-offset:4px; cursor:pointer; padding:0; }
+.goals-page .description-text { line-height:1.5; font-size:15px; margin:0 0 14px; }
+.goals-table-wrap { overflow-x:auto; }
+.goals-page .goals-table { width:100%; border-collapse:collapse; text-align:left; font-size:15px; min-width:880px; }
+.goals-page .goals-table thead { background:#edf3eb; }
+.goals-page .goals-table th,.goals-page .goals-table td { padding:18px 16px; vertical-align:top; border-bottom:1px solid #d4ded5; }
+.goals-page .goals-table th { font-weight:700; }
+.goals-page .goals-table thead th:nth-child(-n+4) { width:13%; }
+.goals-page .goals-table thead th:nth-child(n+5) { width:24%; }
+.goals-page .month-title { display:block; margin-bottom:12px; }
+.goals-page .view-weeks-link { font-size:14px; font-weight:400; }
+.goal-plan { line-height:1.5; }
+.plan-detail { color:#607169; font-size:14px; }
+.accounting-calendar-panel { padding:16px; background:#f5f8f3; margin-bottom:16px; }
+.accounting-calendar-panel ul,.goal-week-links { line-height:1.8; }
+.goals-sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+@media(max-width:760px) {
+ .goals-page .app-header { padding:16px; flex-wrap:wrap; }
+ .goals-page .header-left { gap:12px; flex-wrap:wrap; }
+ .goals-page .header-right { margin-left:auto; }
+ .goals-container { padding:18px; }
+ .goals-header-row h1 { font-size:25px; }
+ .goals-header-row { flex-wrap:wrap; margin-bottom:24px; }
+ .goals-nav a,.goals-nav button,.goals-nav span { font-size:14px; }
+}
+@media(max-width:760px) {
+ .goals-page .header-right { width:100%; flex-wrap:wrap; justify-content:space-between; }
+ .goals-page .simulation-tag { text-align:left; font-size:12px; max-width:calc(100% - 110px); }
+}

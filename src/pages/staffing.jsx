@@ -38,11 +38,8 @@ function formatWeekRange(weekStart) {
   return `${startLabel} – ${endLabel}`;
 }
 
-function getWeekOfMonthLabel(weekStart) {
-  const date = new Date(`${weekStart}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return '';
-  const weekOfMonth = Math.ceil(date.getDate() / 7);
-  return `${date.toLocaleDateString('en-US', { month: 'long' })} · week ${weekOfMonth}`;
+function getWeekOfMonthLabel() {
+  return 'Planning week';
 }
 
 function shiftWeek(weekStart, amount) {
@@ -357,9 +354,7 @@ export default function StaffingPage() {
         <>
           {!showEventDetails && syncWarningText(activeEvent) && <p className="workspace-main event-sync-warning" role="status">{syncWarningText(activeEvent)}</p>}
           <StatusBanner
-            publishedCount={venueEvents.length}
             totalEvents={venueEvents.length}
-            coverageStatus="Coverage still needs review"
           />
 
           <LaborGoalsAccordion

@@ -156,27 +156,7 @@ function Page() {
       return node;
     });
 
-    let cancelled = false;
-    if (page !== "goals") {
-      return () => styleNodes.forEach((node) => node.remove());
-    }
-
-    const startController = async () => {
-      try {
-        if (page === "goals") {
-          const controller = await import("./legacy/goals.js");
-          if (!cancelled) controller.mount();
-        }
-      } catch (error) {
-        console.error(`Unable to start ${page} page controller`, error);
-      }
-    };
-    startController();
-
-    return () => {
-      cancelled = true;
-      styleNodes.forEach((node) => node.remove());
-    };
+    return () => styleNodes.forEach((node) => node.remove());
   }, [page, css]);
 
   return (

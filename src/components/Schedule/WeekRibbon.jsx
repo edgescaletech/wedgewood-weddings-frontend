@@ -74,7 +74,7 @@ export default function WeekRibbon({
                 </div>
                 <div className="day-card-body">
                   <div className="no-shifts-tag">
-                    <span className="warning-icon" aria-hidden="true">⚠</span> No shifts
+                    <span className="warning-icon" aria-hidden="true">⚠</span> Shifts unavailable
                   </div>
                   <div className="no-events-text">No events</div>
                 </div>
@@ -97,14 +97,14 @@ export default function WeekRibbon({
               </div>
               <div className="day-card-body">
                 <div className="event-head-stat">
-                  <span className="staff-count-icon">👥 {primaryEvent.guestCount ? Math.round(primaryEvent.guestCount / 10) : 6}</span>
+                  <span className="staff-count-icon" title="Staffing data unavailable">Staffing —</span>
                 </div>
                 <div className="day-event-title" title={primaryEvent.name}>
                   {primaryEvent.name}
  {syncWarningText(unverifiedEvent) && <span className="sync-unverified-badge" title={syncWarningText(unverifiedEvent)}>Unverified sync</span>}
                 </div>
                 <div className="day-event-meta">
-                  {primaryEvent.guestCount ? `${primaryEvent.guestCount} guests` : '60 guests'} · 5 hours
+                  {primaryEvent.guestCount > 0 ? `${primaryEvent.guestCount} guests` : 'Guest count unavailable'}
                 </div>
                   <div className="le-metrics-row">
                     <div className="le-stat">

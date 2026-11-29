@@ -1,8 +1,9 @@
+import { combinedReport } from '../../fixtures/accounting-calendar.js';
 import { expect, test } from "@playwright/test";
 
 const target = (year, name = "Live venue") => ({
   venueId: "live-venue", venueName: name, region: "Arizona",
-  periodKey: `${year}-01`, fohTarget: 2.5, bohTarget: 4.1,
+  periodKey: String(year).length === 7 ? year : `${year}-01`, fohTarget: 2.5, bohTarget: 4.1,
 });
 const overview = name => ({ venues: [{
   id: name, name, region: "Arizona", weeklyPlan: {}, monthlyPlan: {},
@@ -16,7 +17,7 @@ async function stubAPIs(page, handlers = {}) {
       "/auth/me": { id: "live-data-admin", email: "admin@example.test", isActive: true },
       "/auth/access": { global: { roles: ["Admin"], permissions: ["labor_goals.manage"] }, venues: {} },
       "/api/venues": { venues: [] },
-      "/api/labor-goals/targets": { targets: [] },
+      "/api/labor-goals/targets": combinedReport(url,{targetRows:[]}),
       "/api/admin/regions": { regions: [{ name: "Arizona" }, { name: "East" }] },
       "/api/admin/venues-overview": { venues: [] },
     };
@@ -32,14 +33,15 @@ for (const failure of ["HTTP error", "malformed response"]) {
       "/api/labor-goals/targets": async (route, url) => {
         if (++attempts === 1) {
           await route.fulfill(failure === "HTTP error"
-            ? { status: 400, json: { error: "year required" } }
+            ? { status: 503, json: { error: "Could not load labor targets. Please try again." } }
             : { json: {} });
         } else {
-          await route.fulfill({ json: { targets: [target(url.searchParams.get("year"))] } });
+          await route.fulfill({ json: combinedReport(url,{name:"Live venue"}) });
         }
       },
     });
-    await page.goto("/admin/labor-targets");
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+  await page.goto("/admin/labor-targets");
     await expect(page.getByRole("alert")).toContainText("Could not load labor targets");
     await expect(page.locator(".venue-card")).toHaveCount(0);
     await expect(page.getByText("No labor targets available", { exact: false })).toHaveCount(0);
@@ -52,6 +54,7 @@ for (const failure of ["HTTP error", "malformed response"]) {
 
 test("Empty live targets show an empty state without sample cards", async ({ page }) => {
   await stubAPIs(page);
+  await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
   await page.goto("/admin/labor-targets");
   await expect(page.getByRole("status")).toContainText("No labor targets available");
   await expect(page.locator(".venue-card")).toHaveCount(0);

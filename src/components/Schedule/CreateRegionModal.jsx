@@ -126,7 +126,7 @@ export default function CreateRegionModal({
           </div>
 
           <p className="modal-footnote">
-            Selected venues will move from their current region. Removed venues become Ungrouped.
+            Selected venues move to this region. Unchecked venues keep their current region.
           </p>
 
           {error && <div className="modal-error-alert">{error}</div>}

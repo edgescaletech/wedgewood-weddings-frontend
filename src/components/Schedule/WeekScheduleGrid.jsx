@@ -114,7 +114,7 @@ export default function WeekScheduleGrid({ weekStart, events = [], venueId }) {
   return (
     <section className="week-schedule-container">
       <div style={{ background: '#fef2f2', borderBottom: '1px solid #fecaca', padding: '6px 16px', fontSize: '11px', color: '#dc2626', fontWeight: 'bold' }}>
-        ⚠️ Values highlighted in red are static simulated data (ADP employee roster & shift scheduling integration pending)
+        Live employee roster and shifts unavailable. The interactive roster below is demonstration data only; it is not saved or sent to ADP.
       </div>
       <div className="week-schedule-header-bar">
         <h2 className="week-schedule-title">Week schedule</h2>
@@ -225,7 +225,7 @@ export default function WeekScheduleGrid({ weekStart, events = [], venueId }) {
 
       <footer className="timeline-footer">
         <span className="prototype-note">
-          Prototype · <span style={{ color: '#dc2626' }}>ADP simulated</span> · <span style={{ color: '#dc2626' }}>Fictional venue, people, events and targets</span>
+          Prototype · <span style={{ color: '#dc2626' }}>ADP simulated</span> · <span style={{ color: '#dc2626' }}>Demonstration employees and shifts; event details may come from Salesforce</span>
         </span>
         <button type="button" className="footer-link-button">
           Help, history & sync

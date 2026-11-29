@@ -1,3 +1,4 @@
+import { periodLabel, periodWeeks, displayDate } from './accounting-ranges.js';
 // ── Shared Transformation: Labor Goals Targets to Venue View Data ─────────
 
 export const MONTH_FULL_NAMES = [
@@ -180,6 +181,36 @@ export function transformTargetsToVenuesData(dbTargets = [], selectedYear = 2027
       bohChartPoints,
       periodDetailsRows,
       monthlyFinanceRows,
+    };
+  });
+}
+
+// Reuse the established monthly mapping; preserve full YYYY-MM keys across years.
+// Annual targets remain separate and are never substituted for monthly targets.
+export function transformPeriodRangeToVenuesData(targets, periods, weekly = false) {
+  const years = [...new Set(periods.map(p => Number(p.periodKey.slice(0, 4))))];
+  const venues = new Map();
+  for (const year of years) {
+    for (const venue of transformTargetsToVenuesData(targets.filter(t => String(t.periodKey).startsWith(`${year}-`)), year)) {
+      if (!venues.has(venue.id)) venues.set(venue.id, { ...venue, rowsByKey: new Map(), financeByKey: new Map() });
+      const result = venues.get(venue.id);
+      for (const row of venue.periodDetailsRows) result.rowsByKey.set(`${year}-${String(row.monthNum).padStart(2, '0')}`, row);
+      for (const row of venue.monthlyFinanceRows) result.financeByKey.set(row.periodKey, row);
+    }
+  }
+  return [...venues.values()].map(venue => {
+    const rows = periods.map(p => ({
+      ...(venue.rowsByKey.get(p.periodKey) || { fohResult: null, bohResult: null, fohTarget: null, bohTarget: null, fohGap: null, bohGap: null }),
+      period: periodLabel(p), periodKey: p.periodKey,
+      startDate: p.startDate, endDate: p.endDate,
+    }));
+    const chartRows = weekly ? periodWeeks(periods[0]).map(week => ({ ...rows[0], period: `${displayDate(week.startDate)} – ${displayDate(week.endDate)}` })) : rows;
+    const points = department => chartRows.map((row, idx) => ({ idx, label: row.period, val: row[`${department}Result`], target: row[`${department}Target`], isActual: row.isActual, isForecast: row.isForecast }));
+    const { rowsByKey, financeByKey, ...base } = venue;
+    return { ...base, fohTargetAvg: null, bohTargetAvg: null,
+      periodDetailsRows: rows,
+      monthlyFinanceRows: periods.map(p => ({ ...(financeByKey.get(p.periodKey) || { foh: null, boh: null }), periodKey: p.periodKey, shortName: periodLabel(p) })),
+      fohChartPoints: points('foh'), bohChartPoints: points('boh'),
     };
   });
 }
