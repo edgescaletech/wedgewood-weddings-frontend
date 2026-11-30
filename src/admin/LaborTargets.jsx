@@ -204,6 +204,7 @@ export default function AdminGoalsPage() {
   const today = report.asOfDate;
   const [selectedRegion, setSelectedRegion] = useState('All regions');
   const [selectedVenue, setSelectedVenue] = useState('all');
+  const [lastFilterOptions, setLastFilterOptions] = useState(null);
   const [dataSource, setDataSource] = useState('live'); // 'live' or 'examples'
   const [expandedDetails, setExpandedDetails] = useState({});
 
@@ -427,32 +428,35 @@ export default function AdminGoalsPage() {
     transformPeriodRangeToVenuesData(loadedRange === requestKey ? dbTargets : [], selectedPeriods, activeTab === '1m'),
     [dbTargets, loadedRange, selectedPeriods, activeTab, requestKey]);
 
-  // Dynamic available regions
-  const availableRegions = useMemo(() => {
-    const list = dataSource === 'examples'
-      ? INITIAL_VENUES_DATA.map(v => v.region)
-      : (dynamicVenuesData.length > 0
-          ? dynamicVenuesData.map(v => v.region)
-          : dbVenues.map(v => v.region));
-    const unique = Array.from(new Set(list.filter(Boolean))).sort();
-    return ['All regions', ...unique];
-  }, [dynamicVenuesData, dbVenues, dataSource]);
+  const filterDataReady = loadedRange === requestKey && !loadingTargets && !targetsError && !rangeError;
+  const liveFilterOptions = useMemo(() => dynamicVenuesData.map(({ id, name, region }) => ({ id, name, region })), [dynamicVenuesData]);
+  // Preserve the last successful options during loading/errors. An empty success
+  // is authoritative: registry venues do not imply targets exist in this range.
+  const filterOptions = dataSource === 'examples' ? INITIAL_VENUES_DATA
+    : filterDataReady ? liveFilterOptions : (lastFilterOptions ?? dbVenues);
+  const filtersReady = dataSource === 'examples' || filterDataReady;
+  const availableRegions = useMemo(() => ['All regions', ...Array.from(new Set(filterOptions.map(v => v.region).filter(Boolean))).sort()], [filterOptions]);
+  const effectiveRegion = filtersReady && !availableRegions.includes(selectedRegion) ? 'All regions' : selectedRegion;
+  const availableVenues = useMemo(() => effectiveRegion === 'All regions' ? filterOptions : filterOptions.filter(v => v.region === effectiveRegion), [filterOptions, effectiveRegion]);
+  const effectiveVenue = filtersReady && (effectiveRegion !== selectedRegion || (selectedVenue !== 'all' && !availableVenues.some(v => v.id === selectedVenue))) ? 'all' : selectedVenue;
 
-  // Available venues for dropdown
-  const availableVenues = useMemo(() => {
-    const source = dataSource === 'examples'
-      ? INITIAL_VENUES_DATA
-      : (dynamicVenuesData.length > 0 ? dynamicVenuesData : dbVenues);
-    if (selectedRegion === 'All regions') return source;
-    return source.filter(v => v.region === selectedRegion);
-  }, [dynamicVenuesData, dbVenues, selectedRegion, dataSource]);
+  useEffect(() => {
+    if (filterDataReady) setLastFilterOptions(liveFilterOptions);
+    if (!filtersReady) return;
+    if (!availableRegions.includes(selectedRegion)) {
+      setSelectedRegion('All regions');
+      setSelectedVenue('all');
+    } else if (selectedVenue !== 'all' && !availableVenues.some(v => v.id === selectedVenue)) {
+      setSelectedVenue('all');
+    }
+  }, [filterDataReady, liveFilterOptions, filtersReady, availableRegions, availableVenues, selectedRegion, selectedVenue]);
 
   const venuesToDisplay = useMemo(() => {
     if (calendarLoading || rangeError || loadingTargets || targetsError) return [];
     return dynamicVenuesData.filter(venue =>
-      (selectedRegion === 'All regions' || venue.region === selectedRegion) &&
-      (selectedVenue === 'all' || venue.id === selectedVenue));
-  }, [dynamicVenuesData, selectedRegion, selectedVenue, calendarLoading, rangeError, loadingTargets, targetsError]);
+      (effectiveRegion === 'All regions' || venue.region === effectiveRegion) &&
+      (effectiveVenue === 'all' || venue.id === effectiveVenue));
+  }, [dynamicVenuesData, effectiveRegion, effectiveVenue, calendarLoading, rangeError, loadingTargets, targetsError]);
 
   return (
     <main id="labor-targets-workspace" className="ux-page labor-targets">
@@ -703,7 +707,7 @@ export default function AdminGoalsPage() {
             <select
               id="filter-region"
               className="filter-select"
-              value={selectedRegion}
+              value={effectiveRegion}
               onChange={(e) => {
                 setSelectedRegion(e.target.value);
                 setSelectedVenue('all');
@@ -720,7 +724,7 @@ export default function AdminGoalsPage() {
             <select
               id="filter-venue"
               className="filter-select"
-              value={selectedVenue}
+              value={effectiveVenue}
               onChange={(e) => setSelectedVenue(e.target.value)}
             >
               <option value="all">All venues in region</option>
@@ -737,7 +741,7 @@ export default function AdminGoalsPage() {
         <section className="region-section">
           <div className="region-section-header">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 className="region-heading">{selectedRegion}</h2>
+              <h2 className="region-heading">{effectiveRegion}</h2>
               {dataSource === 'live' && loadingTargets && <span style={{ fontSize: '13px', color: '#166534' }}>Loading live targets…</span>}
             </div>
             <div className="region-meta-sub">
