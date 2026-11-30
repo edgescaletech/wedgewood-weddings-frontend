@@ -1,25 +1,24 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { API_BASE_URL } from '../config.js';
+import { transformPeriodRangeToVenuesData } from '../utils/goals-transform.js';
+import { periodLabel, displayDate } from '../utils/accounting-ranges.js';
+import AccountingRangePicker from './AccountingRangePicker.jsx';
 import './labor-targets.css';
 
 const apiBase = API_BASE_URL || '';
 const LABOR_TARGETS_URL = `${apiBase}/api/admin/labor-goals/upload`;
 const ACCOUNTING_PERIODS_URL = `${apiBase}/api/admin/accounting-periods/upload`;
+const VENUES_URL = `${apiBase}/api/venues`;
+const TARGETS_URL = `${apiBase}/api/labor-goals/targets`;
 
 
 // Sample template CSV for Wedgewood venues
-const CSV_TEMPLATE = `Venue,Month,Basis,FOH guests per labor hour,BOH guests per labor hour
-Boulder Ridge,2027-01,2027 forecast,2.23,3.51
-Boulder Ridge,2027-02,2027 forecast,2.22,3.69
-Carmel Fields,2027-01,2027 forecast,2.33,4.04
-Eagle Ridge,2027-01,2027 forecast,2.69,4.33
-Clayton House,2027-01,2027 forecast,2.50,3.82
-Galway Downs,2027-01,2027 forecast,2.15,3.76
-Fallbrook Estate,2027-01,2027 forecast,2.44,5.83`;
+const CSV_TEMPLATE = `Venue,Month,FOH guests per labor hour,BOH guests per labor hour
+${Array.from({ length: 12 }, (_, i) => `Boulder Ridge,2027-${String(i + 1).padStart(2, '0')},2.23,3.51`).join('\n')}`;
 
 // Sample template CSV for Wedgewood 4-4-5 Accounting Periods
 const ACCOUNTING_PERIODS_TEMPLATE = `Year,Period Number,Period Key,Month Name,Start Date,End Date,Weeks Count,Days Count
-2026,1,2026-01,January,2026-01-01,2026-02-01,5,32
+2026,1,2026-01,January,2026-01-01,2026-02-01,4.6,32
 2026,2,2026-02,February,2026-02-02,2026-03-01,4,28
 2026,3,2026-03,March,2026-03-02,2026-04-05,5,35
 2026,4,2026-04,April,2026-04-06,2026-05-03,4,28
@@ -30,7 +29,7 @@ const ACCOUNTING_PERIODS_TEMPLATE = `Year,Period Number,Period Key,Month Name,St
 2026,9,2026-09,September,2026-08-31,2026-10-04,5,35
 2026,10,2026-10,October,2026-10-05,2026-11-01,4,28
 2026,11,2026-11,November,2026-11-02,2026-11-29,4,28
-2026,12,2026-12,December,2026-11-30,2026-12-31,5,32`;
+2026,12,2026-12,December,2026-11-30,2026-12-31,4.6,32`;
 
 
 const INITIAL_VENUES_DATA = [
@@ -191,16 +190,45 @@ export default function AdminGoalsPage() {
   const [showPaste, setShowPaste] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [pastedCSV, setPastedCSV] = useState('');
-  const [activeTab, setActiveTab] = useState('month'); // '12m', '12w', 'month'
-  const [selectedRegion, setSelectedRegion] = useState('CA Bay Area');
+  const [activeTab, setActiveTab] = useState('12m'); // '12m', '3m', '1m', 'custom'
+  const [customFrom, setCustomFrom] = useState('');
+  const [customThrough, setCustomThrough] = useState('');
+  const [refreshRevision, setRefreshRevision] = useState(0);
+  const [report, setReport] = useState({ availablePeriods: [], periods: [], reportingTimezone: '', asOfDate: '', selectionError: '' });
+  const queryFrom = activeTab === 'custom' ? customFrom : '';
+  const queryThrough = activeTab === 'custom' ? customThrough : '';
+  const preset = { '1m': 'last1', '3m': 'last3', '12m': 'last12' }[activeTab] || 'last12';
+  const requestKey = activeTab === 'custom' ? `custom:${queryFrom}/${queryThrough}` : preset;
+  const periods = report.availablePeriods;
+  const reportingTimezone = report.reportingTimezone;
+  const today = report.asOfDate;
+  const [selectedRegion, setSelectedRegion] = useState('All regions');
   const [selectedVenue, setSelectedVenue] = useState('all');
+  const [lastFilterOptions, setLastFilterOptions] = useState(null);
+  const [dataSource, setDataSource] = useState('live'); // 'live' or 'examples'
   const [expandedDetails, setExpandedDetails] = useState({});
+
+  // Dynamic DB state
+  const [dbVenues, setDbVenues] = useState([]);
+  const [dbTargets, setDbTargets] = useState([]);
+  const [loadedRange, setLoadedRange] = useState('');
+  const [loadingTargets, setLoadingTargets] = useState(true);
+  const [targetsError, setTargetsError] = useState('');
+  const targetsRequest = useRef(null);
+  const selectedPeriods = useMemo(() => loadedRange === requestKey && !targetsError ? report.periods : [], [loadedRange, requestKey, targetsError, report]);
+  const rangeError = loadedRange === requestKey ? report.selectionError : '';
+  const calendarLoading = loadingTargets && periods.length === 0;
+  const fromPeriod = selectedPeriods[0]?.periodKey || '';
+  const throughPeriod = selectedPeriods.at(-1)?.periodKey || '';
+  const rangeLabel = selectedPeriods.length ? `${periodLabel(selectedPeriods[0])}${selectedPeriods.length > 1 ? ` – ${periodLabel(selectedPeriods.at(-1))}` : ''} · ${displayDate(selectedPeriods[0].startDate)} – ${displayDate(selectedPeriods.at(-1).endDate)}` : '';
+
 
   // Upload type: 'labor_targets' or 'accounting_periods'
   const [uploadType, setUploadType] = useState('labor_targets');
 
   // Upload state
   const [uploading, setUploading] = useState(false);
+  const [uploadErrors, setUploadErrors] = useState([]);
   const [uploadResult, setUploadResult] = useState(null);  // { imported, updated, skipped, errors[] }
   const [toast, setToast] = useState(null);
   useEffect(() => {
@@ -217,9 +245,69 @@ export default function AdminGoalsPage() {
     ? 'wedgewood_labor_goals_template.csv'
     : 'wedgewood_accounting_periods_template.csv';
 
+  // ── Load Venues from API ──────────────────────────────────────────────────
+  async function loadVenues() {
+    try {
+      const res = await fetch(VENUES_URL, { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.venues && Array.isArray(data.venues)) {
+          setDbVenues(data.venues);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to load venues:', e);
+    }
+  }
+
+  // Upload callbacks invalidate current data instead of calling a closure that
+  // captured the year/range at upload start. Effects always read today's selection.
+  const loadTargets = useCallback(() => setRefreshRevision(value => value + 1), []);
+  useEffect(() => { loadVenues(); }, []);
+
+  useEffect(() => {
+    targetsRequest.current?.abort();
+    const controller = new AbortController();
+    targetsRequest.current = controller;
+    const isCurrent = () => targetsRequest.current === controller && !controller.signal.aborted;
+    setDbTargets([]);
+    setTargetsError('');
+    setLoadingTargets(true);
+    (async () => {
+      try {
+        const query = activeTab === 'custom' && queryFrom && queryThrough
+          ? new URLSearchParams({ fromPeriod: queryFrom, throughPeriod: queryThrough })
+          : new URLSearchParams({ preset });
+        const response = await fetch(`${TARGETS_URL}?${query}`, { credentials: 'include', signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load labor targets. Please try again.');
+        if (!Array.isArray(data.targets) || !Array.isArray(data.periods) || !Array.isArray(data.availablePeriods) || typeof data.asOfDate !== 'string') throw new Error('Invalid targets response');
+        if (!isCurrent()) return;
+        setReport(data);
+        setDbTargets(data.targets);
+        setLoadedRange(requestKey);
+        const defaults = data.periods.length ? data.periods : data.availablePeriods.slice(-12);
+        setCustomFrom(value => value || defaults[0]?.periodKey || '');
+        setCustomThrough(value => value || defaults.at(-1)?.periodKey || '');
+      } catch (error) {
+        if (isCurrent()) setTargetsError(error.message === 'Invalid targets response' || error instanceof TypeError ? 'Could not load labor targets. Please try again.' : error.message);
+      } finally { if (isCurrent()) setLoadingTargets(false); }
+    })();
+    return () => controller.abort();
+  }, [activeTab, queryFrom, queryThrough, preset, requestKey, refreshRevision]);
+
+  // The server supplies the next reporting-midnight delay, including DST.
+  // This is one scheduled refresh, not browser-side completion logic or polling.
+  useEffect(() => {
+    if (!Number.isFinite(report.refreshAfterSeconds) || report.refreshAfterSeconds <= 0) return undefined;
+    const timer = window.setTimeout(loadTargets, Math.min(report.refreshAfterSeconds, 90_001) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [report, loadTargets]);
+
   const handleSwitchUploadType = (type) => {
     setUploadType(type);
     setUploadResult(null);
+    setUploadErrors([]);
 
     setPastedCSV('');
   };
@@ -235,6 +323,7 @@ export default function AdminGoalsPage() {
   async function submitUpload(fetchInit) {
     setUploading(true);
     setUploadResult(null);
+    setUploadErrors([]);
 
     try {
       const res = await fetch(activeUrl, {
@@ -251,13 +340,19 @@ export default function AdminGoalsPage() {
       }
 
       if (!res.ok) {
+        setUploadResult(null);
+        setUploadErrors(Array.isArray(json?.errors) ? json.errors : []);
         const errorMsg = json?.error || (text ? `Server error (${res.status}): ${text}` : `HTTP ${res.status} ${res.statusText}`);
         setToast({ message: errorMsg, error: true });
       } else if (!json) {
         setToast({ message: 'The server returned no import result. Try again.', error: true });
       } else {
+        setUploadErrors([]);
         setUploadResult(json);
-        setToast({ message: `Import complete. ${json.imported} imported, ${json.updated} updated, ${json.skipped} skipped.` });
+        // Refresh targets and venues dynamically right after upload
+        loadTargets();
+        loadVenues();
+        setToast({ message: `Import complete. ${json.imported} rows saved. Imported data is now read-only.` });
         setImportHistory(prev => [
           {
             ts: new Date().toLocaleString(),
@@ -310,14 +405,58 @@ export default function AdminGoalsPage() {
     setShowPaste(true);
   };
 
-  // Filter venues
-  const filteredVenues = INITIAL_VENUES_DATA.filter(v => {
-    if (selectedRegion !== 'All regions' && v.region !== selectedRegion) return false;
-    if (selectedVenue !== 'all' && v.id !== selectedVenue) return false;
-    return true;
-  });
+  // Track expanders independently per venue (default open)
+  const [expandedPeriodDetails, setExpandedPeriodDetails] = useState({});
+  const [expandedFinanceTargets, setExpandedFinanceTargets] = useState({});
 
+  const togglePeriodDetails = (venueId) => {
+    setExpandedPeriodDetails(prev => ({
+      ...prev,
+      [venueId]: prev[venueId] === undefined ? false : !prev[venueId]
+    }));
+  };
 
+  const toggleFinanceTargets = (venueId) => {
+    setExpandedFinanceTargets(prev => ({
+      ...prev,
+      [venueId]: prev[venueId] === undefined ? false : !prev[venueId]
+    }));
+  };
+
+  // ── Group and transform DB targets into cards ───────────────────────────
+  const dynamicVenuesData = useMemo(() =>
+    transformPeriodRangeToVenuesData(loadedRange === requestKey ? dbTargets : [], selectedPeriods, activeTab === '1m'),
+    [dbTargets, loadedRange, selectedPeriods, activeTab, requestKey]);
+
+  const filterDataReady = loadedRange === requestKey && !loadingTargets && !targetsError && !rangeError;
+  const liveFilterOptions = useMemo(() => dynamicVenuesData.map(({ id, name, region }) => ({ id, name, region })), [dynamicVenuesData]);
+  // Preserve the last successful options during loading/errors. An empty success
+  // is authoritative: registry venues do not imply targets exist in this range.
+  const filterOptions = dataSource === 'examples' ? INITIAL_VENUES_DATA
+    : filterDataReady ? liveFilterOptions : (lastFilterOptions ?? dbVenues);
+  const filtersReady = dataSource === 'examples' || filterDataReady;
+  const availableRegions = useMemo(() => ['All regions', ...Array.from(new Set(filterOptions.map(v => v.region).filter(Boolean))).sort()], [filterOptions]);
+  const effectiveRegion = filtersReady && !availableRegions.includes(selectedRegion) ? 'All regions' : selectedRegion;
+  const availableVenues = useMemo(() => effectiveRegion === 'All regions' ? filterOptions : filterOptions.filter(v => v.region === effectiveRegion), [filterOptions, effectiveRegion]);
+  const effectiveVenue = filtersReady && (effectiveRegion !== selectedRegion || (selectedVenue !== 'all' && !availableVenues.some(v => v.id === selectedVenue))) ? 'all' : selectedVenue;
+
+  useEffect(() => {
+    if (filterDataReady) setLastFilterOptions(liveFilterOptions);
+    if (!filtersReady) return;
+    if (!availableRegions.includes(selectedRegion)) {
+      setSelectedRegion('All regions');
+      setSelectedVenue('all');
+    } else if (selectedVenue !== 'all' && !availableVenues.some(v => v.id === selectedVenue)) {
+      setSelectedVenue('all');
+    }
+  }, [filterDataReady, liveFilterOptions, filtersReady, availableRegions, availableVenues, selectedRegion, selectedVenue]);
+
+  const venuesToDisplay = useMemo(() => {
+    if (calendarLoading || rangeError || loadingTargets || targetsError) return [];
+    return dynamicVenuesData.filter(venue =>
+      (effectiveRegion === 'All regions' || venue.region === effectiveRegion) &&
+      (effectiveVenue === 'all' || venue.id === effectiveVenue));
+  }, [dynamicVenuesData, effectiveRegion, effectiveVenue, calendarLoading, rangeError, loadingTargets, targetsError]);
 
   return (
     <main id="labor-targets-workspace" className="ux-page labor-targets">
@@ -326,21 +465,19 @@ export default function AdminGoalsPage() {
           <h1>Labor efficiency targets</h1>
           <p className="admin-page-subtitle">Guests per labor hour, by venue.</p>
         </div>
-        <button type="button" className={showUpload ? undefined : "primary"}
-          aria-expanded={showUpload} onClick={() => setShowUpload(!showUpload)}>
-          {showUpload ? "Close upload" : "Upload targets"}
-        </button>
+        <div className="labor-targets-controls">
+          <button type="button" className={showUpload ? undefined : "primary"}
+            aria-expanded={showUpload} onClick={() => setShowUpload(!showUpload)}>
+            {showUpload ? "Close upload" : "Upload targets"}
+          </button>
+        </div>
       </header>
-      {toast && (
-        <div className="ux-toast" role={toast.error ? "alert" : "status"}>{toast.message}</div>
-      )}
-
-        {/* Collapsible Upload targets Card */}
-        {showUpload && (
-          <section className="upload-targets-card">
-            <div className="upload-card-header">
-              <h2 className="upload-card-title">Upload data</h2>
-              <button
+      {toast && <div className="ux-toast" role={toast.error ? "alert" : "status"}>{toast.message}</div>}
+      {showUpload && (
+        <section className="upload-targets-card">
+          <div className="upload-card-header">
+            <h2 className="upload-card-title">Upload data</h2>
+            <button
                 type="button"
                 className="btn-card-close"
                 onClick={() => setShowUpload(false)}
@@ -371,22 +508,44 @@ export default function AdminGoalsPage() {
 
             <div className="upload-overwrite-banner">
               <div className="banner-lead">
-                Applying this upload overwrites existing {uploadType === 'labor_targets' ? 'targets' : 'period dates'}.
+                {uploadType === 'labor_targets' ? 'Import one complete year. Successful imports cannot be changed.' : 'Import complete accounting years. Successful imports cannot be changed.'}
               </div>
               <div className="banner-sub">
                 {uploadType === 'labor_targets'
-                  ? 'Rows match on venue name and accounting month. A row whose venue is not found is skipped and listed below.'
-                  : 'Rows match on period key (e.g. 2026-01) and update calendar start and end dates. Weeks and days count are auto-calculated if omitted.'}
+                  ? 'Include all 12 months for each included venue. Existing years cannot be uploaded again. Any invalid row rejects the entire file; correct it and retry. Blank targets mean unavailable. Venue details are not changed.'
+                  : 'Include all 12 periods for each new year. Multiple years can be uploaded together. Decimal weeks follow inclusive days divided by 7, rounded to one decimal. Any invalid row or existing year rejects the entire file; no data is saved.'}
               </div>
             </div>
 
-            {uploadResult?.errors?.length > 0 && (
-              <details className="import-warnings">
-                <summary>{uploadResult.errors.length} import warnings</summary>
-                <ul>
-                  {uploadResult.errors.map((error, index) => <li key={index}>{error}</li>)}
-                </ul>
-              </details>
+            {uploadErrors.length > 0 && (
+              <div role="alert"><strong>Upload rejected. No data was saved.</strong>
+                <ul>{uploadErrors.map((message, i) => <li key={i}>{message}</li>)}</ul>
+              </div>
+            )}
+            {/* Result banner */}
+            {uploadResult && (
+              <div style={{
+                background: uploadResult.skipped > 0 ? '#fffbeb' : '#dcfce7',
+                border: uploadResult.skipped > 0 ? '1px solid #fde68a' : '1px solid #bbf7d0',
+                color: uploadResult.skipped > 0 ? '#92400e' : '#166534',
+                padding: '10px 14px',
+                borderRadius: '6px',
+                marginBottom: '8px',
+                fontSize: '13px'
+              }}>
+                <strong>{uploadResult.skipped > 0 ? '⚠ Imported with warnings' : '✓ Import complete'}</strong> — {uploadResult.imported} row{uploadResult.imported !== 1 ? 's' : ''} imported
+                {uploadResult.skipped > 0 && `, ${uploadResult.skipped} skipped`}.
+                {uploadResult.errors?.length > 0 && (
+                  <details style={{ marginTop: '6px' }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 'bold' }}>
+                      {uploadResult.errors.length} warning{uploadResult.errors.length !== 1 ? 's' : ''}
+                    </summary>
+                    <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>
+                      {uploadResult.errors.map((e, i) => <li key={i}>{e}</li>)}
+                    </ul>
+                  </details>
+                )}
+              </div>
             )}
 
             <div className="upload-actions-row">
@@ -504,7 +663,7 @@ export default function AdminGoalsPage() {
           </section>
         )}
 
-        {/* Time Tabs */}
+        {/* Time Tabs - Exactly matching Prototype Screenshot 1 */}
         <div className="time-tabs-row">
           <button
             type="button"
@@ -515,36 +674,48 @@ export default function AdminGoalsPage() {
           </button>
           <button
             type="button"
-            className={`time-tab-pill ${activeTab === '12w' ? 'active' : ''}`}
-            onClick={() => setActiveTab('12w')}
+            className={`time-tab-pill ${activeTab === '3m' ? 'active' : ''}`}
+            onClick={() => setActiveTab('3m')}
           >
-            Last 12 weeks
+            Last 3 months
           </button>
           <button
             type="button"
-            className={`time-tab-pill ${activeTab === 'month' ? 'active' : ''}`}
-            onClick={() => setActiveTab('month')}
+            className={`time-tab-pill ${activeTab === '1m' ? 'active' : ''}`}
+            onClick={() => setActiveTab('1m')}
           >
             Last month
           </button>
+          <button
+            type="button"
+            className={`time-tab-pill ${activeTab === 'custom' ? 'active' : ''}`}
+            onClick={() => setActiveTab('custom')}
+          >
+            Custom Date Range
+          </button>
         </div>
 
-        {/* Filters Card */}
-        <div className="filters-bar-card">
+        {activeTab === 'custom' && <AccountingRangePicker periods={periods} from={customFrom} through={customThrough} today={today} onFrom={setCustomFrom} onThrough={setCustomThrough} />}
+        {calendarLoading && <p role="status">Loading accounting report…</p>}
+        {!calendarLoading && rangeError && <div role="alert"><p>{rangeError}</p><button type="button" onClick={loadTargets}>Retry</button></div>}
+        {!rangeError && selectedPeriods.some(p => p.endDate >= today) && <p role="status">This range includes an in-progress or future accounting period. Results may be incomplete; available targets are shown.</p>}
+
+        {/* Filters Card - Exactly 2 clean dropdown columns matching Prototype Screenshot 1 */}
+        <div className="filters-bar-card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
           <div className="filter-field-group">
             <label className="filter-label" htmlFor="filter-region">Region</label>
             <select
               id="filter-region"
               className="filter-select"
-              value={selectedRegion}
-              onChange={(e) => setSelectedRegion(e.target.value)}
+              value={effectiveRegion}
+              onChange={(e) => {
+                setSelectedRegion(e.target.value);
+                setSelectedVenue('all');
+              }}
             >
-              <option value="All regions">All regions</option>
-              <option value="CA Bay Area">CA Bay Area</option>
-              <option value="Arizona">Arizona</option>
-              <option value="CA Central">CA Central</option>
-              <option value="CA Southern">CA Southern</option>
-              <option value="Texas">Texas</option>
+              {availableRegions.map(r => (
+                <option key={r} value={r}>{r}</option>
+              ))}
             </select>
           </div>
 
@@ -553,148 +724,250 @@ export default function AdminGoalsPage() {
             <select
               id="filter-venue"
               className="filter-select"
-              value={selectedVenue}
+              value={effectiveVenue}
               onChange={(e) => setSelectedVenue(e.target.value)}
             >
-              <option value="all">All venues in view</option>
-              {INITIAL_VENUES_DATA.map(v => (
-                <option key={v.id} value={v.id}>{v.name}</option>
+              <option value="all">All venues in region</option>
+              {availableVenues.map(v => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
               ))}
             </select>
-          </div>
-
-          <div className="filter-field-group">
-            <label className="filter-label" htmlFor="filter-data-source">Data source</label>
-            <select id="filter-data-source" className="filter-select">
-              <option>Illustrative examples</option>
-              <option>Live targets</option>
-            </select>
-          </div>
-
-          <div className="filter-field-group">
-            <label className="filter-label" htmlFor="filter-as-of">As of</label>
-            <input
-              id="filter-as-of"
-              type="text"
-              className="filter-input-date"
-              defaultValue="17/11/2026"
-            />
           </div>
         </div>
 
         {/* Region Section */}
         <section className="region-section">
           <div className="region-section-header">
-            <h2 className="region-heading">{selectedRegion}</h2>
-            <div className="region-meta-sub">
-              {filteredVenues.length} venue{filteredVenues.length === 1 ? '' : 's'} · Last completed accounting month and four most recent completed weeks · Oct 5 – Nov 15, 2026
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 className="region-heading">{effectiveRegion}</h2>
+              {dataSource === 'live' && loadingTargets && <span style={{ fontSize: '13px', color: '#166534' }}>Loading live targets…</span>}
             </div>
-            <div className="region-illustrative-note">
-              Illustrative data. Results and targets in this view are examples.
+            <div className="region-meta-sub">
+              {venuesToDisplay.length} venue{venuesToDisplay.length === 1 ? '' : 's'} ·{' '}
+              {rangeLabel}
+              {rangeLabel && <span> · Accounting periods · {reportingTimezone}</span>}
             </div>
 
-            <div className="region-legend">
-              <span className="legend-item">
-                <span className="legend-dot-above">●</span> At or above target
+            <div className="region-legend" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px', margin: '10px 0 6px 0', fontSize: '12px' }}>
+              <span style={{ background: '#dcfce7', color: '#166534', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', fontSize: '11px' }}>
+                At or above target
               </span>
-              <span className="legend-item">
-                <span className="legend-dot-below">▼</span> Below target
+              <span style={{ background: '#fee2e2', color: '#b91c1c', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', fontSize: '11px' }}>
+                Below target
               </span>
-              <span className="legend-item">
-                <span className="legend-line-target">----</span> Target
-              </span>
+              <span>● Actual</span>
+              <span>◆ Forecast</span>
+              <span>○ Estimated</span>
+              <span>---- Target</span>
+              <span style={{ color: '#6b7280' }}>...... Estimated target</span>
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#6b7280', margin: '4px 0 16px 0' }}>
+              Targets follow the uploaded accounting calendar. Actual results remain unavailable until supplied by the reporting integration. Gaps indicate an unavailable target. {activeTab === '1m' && 'Weekly detail repeats the accounting month target; it is not a separately measured weekly result.'}
             </div>
           </div>
 
+          {dataSource === 'examples' && <p role="status">Example data — these are sample figures.</p>}
+          {dataSource === 'live' && targetsError && (
+            <div role="alert">
+              <p>{targetsError}</p>
+              <button type="button" onClick={loadTargets}>Retry</button>
+            </div>
+          )}
+          {dataSource === 'live' && !calendarLoading && !rangeError && !loadingTargets && !targetsError && venuesToDisplay.length === 0 && (
+            <p role="status">No labor targets available for the selected accounting range and filters.</p>
+          )}
+
           {/* Venue Cards */}
           <div className="venue-cards-grid">
-            {filteredVenues.map((venue) => {
-              const isDetailsOpen = !!expandedDetails[venue.id];
+            {venuesToDisplay.map((venue) => {
+              const isPeriodDetailsOpen = expandedPeriodDetails[venue.id] !== false; // default open
+              const isFinanceTargetsOpen = expandedFinanceTargets[venue.id] !== false; // default open
+
               return (
                 <article key={venue.id} className="venue-card">
-                  <div className="venue-card-top">
-                    <h3 className="venue-name-heading">{venue.name}</h3>
-                    <span className="venue-region-tag">{venue.region}</span>
+                  {/* Card Top: Venue Name (left), Region (right) */}
+                  <div className="venue-card-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid #f3f4f6', paddingBottom: '12px', marginBottom: '16px' }}>
+                    <h3 className="venue-name-heading" style={{ fontSize: '18px', fontWeight: '800', margin: 0, color: '#111827' }}>
+                      {venue.name}
+                    </h3>
+                    <span style={{ fontSize: '12px', color: '#6b7280' }}>
+                      {venue.region}
+                    </span>
                   </div>
 
-                  <div className="venue-departments-row">
+                  {/* FOH and BOH Columns */}
+                  <div className="venue-departments-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '32px' }}>
                     {/* Front of House */}
                     <div className="dept-column">
-                      <div className="dept-header-line">
-                        <span className="dept-title">Front of house</span>
-                        <span className="dept-badge">FOH</span>
+                      <div className="dept-header-line" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                        <span style={{ fontSize: '13px', fontWeight: '700', color: '#374151' }}>Front of house</span>
+                        <span style={{ fontSize: '11px', color: '#9ca3af', fontWeight: '600' }}>FOH</span>
                       </div>
-                      <div className="metric-main-val">{venue.foh.actual.toFixed(2)}</div>
-                      <div className="metric-period-label">{venue.asOf}</div>
-                      <div className="metric-target-reference">Example target {venue.foh.target.toFixed(2)}</div>
-                      <div className={`status-badge-diff ${venue.foh.isAbove ? 'above' : 'below'}`}>
-                        {venue.foh.diff}
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '20px', marginBottom: '12px' }}>
+                        <div>
+                          <span style={{ fontSize: venue.fohActualStr === 'Not available' ? '14px' : '26px', fontWeight: venue.fohActualStr === 'Not available' ? '600' : '800', color: venue.fohActualStr === 'Not available' ? '#6b7280' : '#111827' }}>
+                            {venue.fohActualStr}
+                          </span>
+                          <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '6px' }}>
+                            Actual{venue.latestActualMonth && venue.latestActualMonth !== '—' ? ` · ${venue.latestActualMonth}` : ''}
+                          </span>
+                        </div>
+                        <div>
+                          <span style={{ fontSize: venue.fohForecastStr === 'Not available' ? '14px' : '26px', fontWeight: venue.fohForecastStr === 'Not available' ? '600' : '800', color: venue.fohForecastStr === 'Not available' ? '#6b7280' : '#111827' }}>
+                            {venue.fohForecastStr}
+                          </span>
+                          <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '6px' }}>
+                            Forecast{venue.latestForecastMonth && venue.latestForecastMonth !== '—' ? ` · ${venue.latestForecastMonth}` : ''}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="sparkline-container">
-                        <div className="sparkline-title">Last 4 completed weeks</div>
-                        <TrendSparkline weeks={venue.foh.weeks} target={venue.foh.target} minVal={2.0} maxVal={4.0} />
-                      </div>
+                      {/* FOH Prototype Chart */}
+                      <PrototypeTrendChart
+                        points={venue.fohChartPoints}
+                        target={venue.fohTargetAvg}
+                        minVal={1.5}
+                        maxVal={4.5}
+                        yTicks={[4.5, 3.5, 2.5, 1.5]}
+                      />
                     </div>
 
                     {/* Back of House */}
                     <div className="dept-column">
-                      <div className="dept-header-line">
-                        <span className="dept-title">Back of house</span>
-                        <span className="dept-badge">BOH</span>
+                      <div className="dept-header-line" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                        <span style={{ fontSize: '13px', fontWeight: '700', color: '#374151' }}>Back of house</span>
+                        <span style={{ fontSize: '11px', color: '#9ca3af', fontWeight: '600' }}>BOH</span>
                       </div>
-                      <div className="metric-main-val">{venue.boh.actual.toFixed(2)}</div>
-                      <div className="metric-period-label">{venue.asOf}</div>
-                      <div className="metric-target-reference">Example target {venue.boh.target.toFixed(2)}</div>
-                      <div className={`status-badge-diff ${venue.boh.isAbove ? 'above' : 'below'}`}>
-                        {venue.boh.diff}
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '20px', marginBottom: '12px' }}>
+                        <div>
+                          <span style={{ fontSize: venue.bohActualStr === 'Not available' ? '14px' : '26px', fontWeight: venue.bohActualStr === 'Not available' ? '600' : '800', color: venue.bohActualStr === 'Not available' ? '#6b7280' : '#111827' }}>
+                            {venue.bohActualStr}
+                          </span>
+                          <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '6px' }}>
+                            Actual{venue.latestActualMonth && venue.latestActualMonth !== '—' ? ` · ${venue.latestActualMonth}` : ''}
+                          </span>
+                        </div>
+                        <div>
+                          <span style={{ fontSize: venue.bohForecastStr === 'Not available' ? '14px' : '26px', fontWeight: venue.bohForecastStr === 'Not available' ? '600' : '800', color: venue.bohForecastStr === 'Not available' ? '#6b7280' : '#111827' }}>
+                            {venue.bohForecastStr}
+                          </span>
+                          <span style={{ fontSize: '11px', color: '#6b7280', marginLeft: '6px' }}>
+                            Forecast{venue.latestForecastMonth && venue.latestForecastMonth !== '—' ? ` · ${venue.latestForecastMonth}` : ''}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="sparkline-container">
-                        <div className="sparkline-title">Last 4 completed weeks</div>
-                        <TrendSparkline weeks={venue.boh.weeks} target={venue.boh.target} minVal={3.0} maxVal={6.0} />
-                      </div>
+                      {/* BOH Prototype Chart */}
+                      <PrototypeTrendChart
+                        points={venue.bohChartPoints}
+                        target={venue.bohTargetAvg}
+                        minVal={2.0}
+                        maxVal={10.0}
+                        yTicks={[10.0, 7.33, 4.67, 2.0]}
+                      />
                     </div>
                   </div>
 
-                  {/* Period Details Expander */}
-                  <div className="period-details-expander">
+                  {/* Table 1: Period details */}
+                  <div style={{ marginTop: '20px', borderTop: '1px solid #e5e7eb', paddingTop: '12px' }}>
                     <button
                       type="button"
                       className="expander-btn"
-                      onClick={() => toggleDetails(venue.id)}
+                      onClick={() => togglePeriodDetails(venue.id)}
                     >
-                      <span>{isDetailsOpen ? '▼' : '▶'}</span>
-                      <span>Period details</span>
+                      <span style={{ fontSize: '11px' }}>{isPeriodDetailsOpen ? '▼' : '▶'}</span>
+                      <span style={{ fontWeight: '700', fontSize: '13px', color: '#111827' }}>Period details</span>
                     </button>
 
-                    {isDetailsOpen && (
+                    {isPeriodDetailsOpen && (
                       <table className="period-details-table">
                         <thead>
                           <tr>
-                            <th>Week</th>
-                            <th>FOH Target</th>
-                            <th>FOH Actual</th>
-                            <th>BOH Target</th>
-                            <th>BOH Actual</th>
+                            <th rowSpan="2" className="col-period" style={{ verticalAlign: 'bottom' }}>PERIOD</th>
+                            <th colSpan="3">FOH</th>
+                            <th colSpan="3">BOH</th>
+                          </tr>
+                          <tr>
+                            <th>RESULT</th>
+                            <th>TARGET</th>
+                            <th>GAP</th>
+                            <th>RESULT</th>
+                            <th>TARGET</th>
+                            <th>GAP</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {venue.foh.weeks.map((w, idx) => (
-                            <tr key={w.label}>
-                              <td>{w.label}</td>
-                              <td>{w.target.toFixed(2)}</td>
-                              <td style={{ color: w.actual >= w.target ? '#15803d' : '#ea580c', fontWeight: 'bold' }}>
-                                {w.actual.toFixed(2)}
-                              </td>
-                              <td>{venue.boh.weeks[idx].target.toFixed(2)}</td>
-                              <td style={{ color: venue.boh.weeks[idx].actual >= venue.boh.weeks[idx].target ? '#15803d' : '#ea580c', fontWeight: 'bold' }}>
-                                {venue.boh.weeks[idx].actual.toFixed(2)}
-                              </td>
-                            </tr>
-                          ))}
+                          {venue.periodDetailsRows ? (
+                            venue.periodDetailsRows.map((row) => (
+                              <tr key={row.period}>
+                                <td className="col-period">
+                                  {row.period}
+                                  {row.isEstimate && <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '3px' }}>Est.</span>}
+                                  {row.isForecast && <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '3px' }}>Fcst</span>}
+                                </td>
+                                <td>{row.fohResult != null ? row.fohResult.toFixed(2) : '—'}</td>
+                                <td>{row.fohTarget != null ? row.fohTarget.toFixed(2) : '—'}</td>
+                                <td className={row.fohGap != null ? (row.fohGap >= 0 ? 'gap-cell-positive' : 'gap-cell-negative') : ''}>
+                                  {row.fohGap != null ? `${row.fohGap >= 0 ? '+' : ''}${row.fohGap.toFixed(2)}` : '—'}
+                                </td>
+                                <td>{row.bohResult != null ? row.bohResult.toFixed(2) : '—'}</td>
+                                <td>{row.bohTarget != null ? row.bohTarget.toFixed(2) : '—'}</td>
+                                <td className={row.bohGap != null ? (row.bohGap >= 0 ? 'gap-cell-positive' : 'gap-cell-negative') : ''}>
+                                  {row.bohGap != null ? `${row.bohGap >= 0 ? '+' : ''}${row.bohGap.toFixed(2)}` : '—'}
+                                </td>
+                              </tr>
+                            ))
+                          ) : null}
                         </tbody>
                       </table>
+                    )}
+                  </div>
+
+                  {/* Table 2: Finance hours at target */}
+                  <div className="finance-hours-section">
+                    <button
+                      type="button"
+                      className="expander-btn"
+                      onClick={() => toggleFinanceTargets(venue.id)}
+                    >
+                      <span style={{ fontSize: '11px' }}>{isFinanceTargetsOpen ? '▼' : '▶'}</span>
+                      <span style={{ fontWeight: '700', fontSize: '13px', color: '#111827' }}>
+                        Finance targets · {venue.name}
+                      </span>
+                    </button>
+
+                    {isFinanceTargetsOpen && (
+                      <div style={{ marginTop: '8px' }}>
+                        <div className="finance-hours-subtitle">
+                          Banquet LE is guests per labor hour.
+                        </div>
+                        <table className="finance-hours-table">
+                          <thead>
+                            <tr>
+                              <th>Period</th>
+                              <th className="col-num">FOH LE</th>
+                              <th className="col-num">BOH LE</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {venue.monthlyFinanceRows ? (
+                              venue.monthlyFinanceRows.map((m) => (
+                                <tr key={m.periodKey}>
+                                  <td>{m.shortName}</td>
+                                  <td className="col-num">{m.foh != null ? m.foh.toFixed(2) : '—'}</td>
+                                  <td className="col-num">{m.boh != null ? m.boh.toFixed(2) : '—'}</td>
+                                </tr>
+                              ))
+                            ) : null}
+
+                          </tbody>
+                        </table>
+                        <div className="finance-hours-footnote">
+                          Source: Finance’s uploaded monthly targets. A dash marks a value Finance left blank.
+                        </div>
+                      </div>
                     )}
                   </div>
                 </article>
@@ -706,75 +979,134 @@ export default function AdminGoalsPage() {
   );
 }
 
-// Sparkline SVG helper
-function TrendSparkline({ weeks, target, minVal, maxVal }) {
-  const width = 280;
-  const height = 80;
-  const paddingX = 30;
-  const paddingY = 15;
+// ── Prototype Trend Chart with Y-axis markers and dots ───────────────────────
+function PrototypeTrendChart({ points = [], target = null, minVal = 1.5, maxVal = 4.5, yTicks = [4.5, 3.5, 2.5, 1.5] }) {
+  const values = points.flatMap(point => [point.val, point.target]).filter(value => value != null && Number.isFinite(value));
+  minVal = Math.min(minVal, ...values);
+  maxVal = Math.max(maxVal, ...values);
+  yTicks = [maxVal, minVal + (maxVal - minVal) * 2 / 3, minVal + (maxVal - minVal) / 3, minVal];
+  const width = 420;
+  const height = 160;
+  const paddingLeft = 38;
+  const paddingRight = 16;
+  const paddingTop = 12;
+  const paddingBottom = 44;
 
   const getY = (val) => {
+    if (val == null) return null;
     const clamped = Math.max(minVal, Math.min(maxVal, val));
     const ratio = (clamped - minVal) / (maxVal - minVal);
-    return height - paddingY - ratio * (height - 2 * paddingY);
+    return height - paddingBottom - ratio * (height - paddingTop - paddingBottom);
   };
 
   const getX = (idx) => {
-    return paddingX + (idx / (weeks.length - 1)) * (width - 2 * paddingX);
+    if (points.length <= 1) return paddingLeft;
+    return paddingLeft + (idx / (points.length - 1)) * (width - paddingLeft - paddingRight);
   };
 
-  const targetY = getY(target);
-  const pointsString = weeks.map((w, idx) => `${getX(idx)},${getY(w.actual)}`).join(' ');
+  const targetY = target != null ? getY(target) : null;
+  const validPoints = points.filter(p => p.val != null);
+  const polylineStr = validPoints.map(p => `${getX(p.idx)},${getY(p.val)}`).join(' ');
 
   return (
-    <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
-      {/* Target dashed line */}
-      <line
-        x1={paddingX}
-        y1={targetY}
-        x2={width - paddingX}
-        y2={targetY}
-        stroke="#6b7280"
-        strokeWidth="1.5"
-        strokeDasharray="4 3"
-      />
+    <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible', fontVariantNumeric: 'tabular-nums' }}>
+      {/* Y-axis Ticks & Horizontal lines */}
+      {yTicks.map(t => {
+        const y = getY(t);
+        return (
+          <g key={t}>
+            <text x={paddingLeft - 8} y={y + 3.5} textAnchor="end" fontSize="10" fill="#6b7280">
+              {t.toFixed(t % 1 === 0 ? 0 : 2)}
+            </text>
+            <line x1={paddingLeft} y1={y} x2={width - paddingRight} y2={y} stroke="#f3f4f6" strokeWidth="1" />
+          </g>
+        );
+      })}
 
-      {/* Actual connected line */}
-      <polyline
-        fill="none"
-        stroke="#2d5a3c"
-        strokeWidth="2"
-        points={pointsString}
-      />
+      {/* Target dashed line — only drawn when an official target is provided */}
+      {targetY != null && (
+        <line
+          x1={paddingLeft}
+          y1={targetY}
+          x2={width - paddingRight}
+          y2={targetY}
+          stroke="#374151"
+          strokeWidth="1.5"
+          strokeDasharray="4 3"
+        />
+      )}
+
+      {/* Monthly targets use their own values, including changes across years. */}
+      {points.map((point, index) => point.target == null ? null : (
+        <g key={`target-${index}`}>
+          <line x1={getX(index)} x2={getX(Math.min(index + 1, points.length - 1))} y1={getY(point.target)} y2={getY(point.target)} stroke="#374151" strokeWidth="1.5" strokeDasharray="4 3"><title>{point.label}: target {point.target.toFixed(2)}</title></line>
+          <circle cx={getX(index)} cy={getY(point.target)} r="2" fill="#374151"><title>{point.label}: target {point.target.toFixed(2)}</title></circle>
+        </g>
+      ))}
+      {/* Missing data state when actual performance data is not yet available */}
+      {validPoints.length === 0 && (
+        <text
+          x={(width + paddingLeft - paddingRight) / 2}
+          y={(height - paddingBottom + paddingTop) / 2}
+          textAnchor="middle"
+          fontSize="11"
+          fill="#9ca3af"
+        >
+          Actual performance data not available
+        </text>
+      )}
+
+      {/* Connecting line */}
+      {polylineStr && (
+        <polyline
+          fill="none"
+          stroke="#2d5a3c"
+          strokeWidth="1.8"
+          points={polylineStr}
+        />
+      )}
 
       {/* Data points */}
-      {weeks.map((w, idx) => {
+      {points.map((p, idx) => {
         const cx = getX(idx);
-        const cy = getY(w.actual);
-        const isAbove = w.actual >= w.target;
+        if (p.val == null) {
+          return (
+            <ChartPeriodLabel key={idx} label={p.label} x={cx} y={height - 22} />
+          );
+        }
+        const cy = getY(p.val);
+        const isAbove = p.target != null ? p.val >= p.target : true;
+        const isForecast = p.isForecast;
 
         return (
-          <g key={w.label}>
-            {isAbove ? (
-              <circle cx={cx} cy={cy} r="4.5" fill="#15803d" stroke="#ffffff" strokeWidth="1" />
-            ) : (
+          <g key={idx}>
+            {isForecast ? (
+              // Distinct Diamond for forecast
               <polygon
-                points={`${cx},${cy - 5} ${cx - 5},${cy + 4} ${cx + 5},${cy + 4}`}
-                fill="#ea580c"
+                points={`${cx},${cy - 5.5} ${cx + 5},${cy} ${cx},${cy + 5.5} ${cx - 5},${cy}`}
+                fill={isAbove ? '#15803d' : '#b91c1c'}
+                stroke="#ffffff"
+                strokeWidth="1.2"
               />
+            ) : isAbove ? (
+              <circle cx={cx} cy={cy} r="3.5" fill="#15803d" stroke="#ffffff" strokeWidth="1" />
+            ) : (
+              <circle cx={cx} cy={cy} r="3.5" fill="#b91c1c" stroke="#ffffff" strokeWidth="1" />
             )}
-            <text
-              x={cx}
-              y={height - 2}
-              textAnchor="middle"
-              fontSize="9"
-              fill="#6b7280"
-            >
-              {w.label}
-            </text>
+            <ChartPeriodLabel label={p.label} x={cx} y={height - 22} />
           </g>
         );
       })}
     </svg>
   );
+}
+
+function ChartPeriodLabel({ label, x, y }) {
+  const years = [...new Set(label.match(/\b\d{4}\b/g) || [])];
+  const text = label.replace(/,? \d{4}/g, '');
+  return <text x={x} y={y} textAnchor="middle" fontSize="8" fill="#63736b">
+    <title>{label}</title>
+    <tspan x={x}>{text}</tspan>
+    <tspan x={x} dy="11">{years.join('–')}</tspan>
+  </text>;
 }

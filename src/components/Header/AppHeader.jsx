@@ -70,8 +70,8 @@ export default function AppHeader({
           )}
           <span className="venue-sub">
             {currentVenue?.timezone
-              ? `Schedule · ${currentVenue.timezone.replace("_", " ")}`
-              : "Schedule · Central Time"}
+              ? `Schedule · ${venueTimezoneLabel(currentVenue.timezone)}`
+              : "Schedule · Timezone unavailable"}
           </span>
         </div>
         {isBeoView && (
@@ -135,8 +135,8 @@ export default function AppHeader({
 
       <div className="header-right">
         <div className="simulation-tag">
-          <span className="draft-saved-text" style={{ color: '#dc2626' }}>Draft saved</span>
-          <span className="simulation-sub" style={{ color: '#dc2626' }}>{isBeoView ? 'Draft - not sent to ADP' : 'All shift changes sent (simulation)'}</span>
+          <span className="draft-saved-text" style={{ color: '#dc2626' }}>Schedule preview</span>
+          <span className="simulation-sub" style={{ color: '#dc2626' }}>ADP not connected · No confirmed publication</span>
         </div>
         {!isBeoView && (
           <button
@@ -144,9 +144,9 @@ export default function AppHeader({
             id="btn-publish-adp"
             type="button"
             disabled={!canPublishADP}
-            title={canPublishADP ? 'Schedule synced to ADP' : 'Permission required to publish to ADP'}
+            title={canPublishADP ? 'ADP connection pending' : 'Permission required to publish to ADP'}
           >
-            <span className="check-icon" aria-hidden="true">✓</span> Schedule synced to ADP
+            Publish to ADP · connection pending
           </button>
         )}
         <div className="more-menu-container" ref={moreMenuRef}>
@@ -232,4 +232,10 @@ export default function AppHeader({
       <LogoutDialog dialogRef={logoutDialogRef} onClose={() => moreButtonRef.current?.focus()} />
     </header>
   );
+}
+
+function venueTimezoneLabel(timezone) {
+  try {
+    return new Intl.DateTimeFormat('en-US', {timeZone: timezone, timeZoneName: 'longGeneric'}).formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value || timezone;
+  } catch { return timezone; }
 }

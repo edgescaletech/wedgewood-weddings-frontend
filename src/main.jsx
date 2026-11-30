@@ -19,6 +19,11 @@ const pages = {
 };
 
 function getPage() {
+  const legacyAdminPath = window.location.hash === "#venues" ? "/venues"
+    : window.location.hash === "#admin-goals" ? "/admin/labor-targets" : null;
+  if (legacyAdminPath) {
+    history.replaceState(history.state, "", `${legacyAdminPath}${location.search}`);
+  }
   const path = window.location.pathname;
   if (adminPageForPath(path)) return "admin";
   if (["/about", "/about/", "/about/index.html"].includes(path)) return "profile";
@@ -62,7 +67,7 @@ const isAdminPage = page === "admin";
 // Check the server session before rendering application components.
 function ProtectedPage() {
   const { user, sessionStatus, access, accessError, loading: accessLoading, reloadAccess } = useAuth();
-  const canOpenAdminPage = initialAdminPage === "laborTargets"
+  const canOpenAdminPage = ["laborTargets", "venues"].includes(initialAdminPage)
     ? hasLaborTargetsAccess(access)
     : hasAdminDashboardAccess(access);
 
@@ -151,27 +156,7 @@ function Page() {
       return node;
     });
 
-    let cancelled = false;
-    if (page !== "goals") {
-      return () => styleNodes.forEach((node) => node.remove());
-    }
-
-    const startController = async () => {
-      try {
-        if (page === "goals") {
-          const controller = await import("./legacy/goals.js");
-          if (!cancelled) controller.mount();
-        }
-      } catch (error) {
-        console.error(`Unable to start ${page} page controller`, error);
-      }
-    };
-    startController();
-
-    return () => {
-      cancelled = true;
-      styleNodes.forEach((node) => node.remove());
-    };
+    return () => styleNodes.forEach((node) => node.remove());
   }, [page, css]);
 
   return (

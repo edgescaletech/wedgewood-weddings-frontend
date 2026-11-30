@@ -452,3 +452,131 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* RM period details and Finance target table styles. */
+.labor-targets .period-details-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 10px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.labor-targets .period-details-table th, .labor-targets .period-details-table td {
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+}
+
+.labor-targets .period-details-table th {
+  font-weight: 700;
+  color: #1e3a1e;
+  background: #eef6f0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.labor-targets .period-details-table th.col-period {
+  text-align: left;
+}
+
+.labor-targets .period-details-table td.col-period {
+  text-align: left;
+  font-weight: 500;
+  color: #111827;
+}
+
+.labor-targets .period-details-table td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #374151;
+}
+
+.labor-targets .gap-cell-positive {
+  color: #166534;
+  font-weight: 700;
+  background-color: #f0fdf4;
+}
+
+.labor-targets .gap-cell-negative {
+  color: #b91c1c;
+  font-weight: 700;
+  background-color: #fef2f2;
+}
+
+/* Finance Hours at Target Table */
+.labor-targets .finance-hours-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.labor-targets .finance-hours-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.labor-targets .finance-hours-subtitle {
+  font-size: 11.5px;
+  color: #6b7280;
+  margin-bottom: 10px;
+}
+
+.labor-targets .finance-hours-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.labor-targets .finance-hours-table th, .labor-targets .finance-hours-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid #f3f4f6;
+}
+
+.labor-targets .finance-hours-table th {
+  background: #eef6f0;
+  color: #1e3a1e;
+  font-weight: 700;
+  font-size: 11px;
+  text-align: left;
+}
+
+.labor-targets .finance-hours-table th.col-num, .labor-targets .finance-hours-table td.col-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.labor-targets .finance-hours-table tr.total-row {
+  font-weight: 800;
+  background: #f9fafb;
+  border-top: 2px solid #e5e7eb;
+  color: #111827;
+}
+
+.labor-targets .finance-hours-footnote {
+  font-size: 11px;
+  color: #9ca3af;
+  margin-top: 8px;
+}
+
+.labor-targets-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.accounting-range-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 850px; margin: 18px 0; }
+.accounting-month-picker { min-width: 0; margin: 0; padding: 16px; border: 1px solid #cbd5cd; border-radius: 10px; background: #fff; }
+.accounting-month-picker legend { padding: 0 6px; color: #355b48; }
+.accounting-year-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.labor-targets .accounting-month-picker button { border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 10px; color: #164b3b; cursor: pointer; font: inherit; }
+.accounting-year-nav button { border-color: #cbd5cd; min-width: 40px; }
+.accounting-month-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.labor-targets .accounting-month-picker button[aria-pressed="true"] { background: #145442; color: white; font-weight: 700; }
+.labor-targets .accounting-month-picker button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #145442; }
+.labor-targets .accounting-month-picker button:focus-visible { outline: 2px solid #145442; outline-offset: 2px; }
+.labor-targets .accounting-month-picker button:disabled { opacity: .35; cursor: default; }
+@media (max-width: 640px) { .accounting-range-pickers { grid-template-columns: 1fr; } }
+
+.labor-targets .accounting-month-picker button[aria-pressed="true"]:hover { background: #145442; color: white; }

@@ -54,14 +54,8 @@ export default function LaborGoalsAccordion({
   if (!canCompareGoals) return null;
 
   const currentSummary = summary?.venueId === venueId && summary.weekStart === weekStart ? summary : null;
-  const { weekPlan, monthPlan } = currentSummary?.data ?? {};
+  const { weekPlan, monthPlan, includedEvents } = currentSummary?.data ?? {};
 
-  const formatRatio = (current, target) => {
-    if (current > 0) {
-      return `${current.toFixed(2)} / ${target.toFixed(1)}`;
-    }
-    return `— / ${target.toFixed(1)}`;
-  };
 
   return (
     <section className="labor-goals-accordion">
@@ -96,89 +90,36 @@ export default function LaborGoalsAccordion({
             </a>
           </div>
 
-          {/* This week's plan */}
-          <div className="labor-plan-row">
-            <div className="labor-plan-left">
-              <h3 className="labor-plan-heading">{weekPlan.label}</h3>
-              <span className="labor-plan-sub">{weekPlan.dates}</span>
-            </div>
-
-            <div className="labor-metrics-container">
-              {/* FOH Card */}
-              <div className="labor-metric-card">
-                <div className="metric-header-line">
-                  <span className="metric-cat-name">FOH LE</span>
-                  <span className="metric-target-ratio">
-                    {formatRatio(weekPlan.foh.currentLe, weekPlan.foh.targetLe)} <small>target</small>
-                  </span>
-                </div>
-                <div className="metric-remaining-stat">
-                  <strong>{weekPlan.foh.remainingHours.toFixed(2)} h</strong> remaining
-                </div>
-                <div className="metric-scheduled-detail">
-                  {weekPlan.foh.scheduledHours} h scheduled / {weekPlan.foh.budgetHours.toFixed(2)} h budget · {weekPlan.foh.eventsWithStaffing}/{weekPlan.foh.totalEvents} events with staffing
-                </div>
+          {[weekPlan, monthPlan].map((plan, index) => (
+            <div className={`labor-plan-row ${index ? 'monthly-row' : ''}`} key={index}>
+              <div className="labor-plan-left">
+                <h3 className="labor-plan-heading">{plan.label}</h3>
+                <span className="labor-plan-sub">{plan.dates}</span>
               </div>
-
-              {/* BOH Card */}
-              <div className="labor-metric-card">
-                <div className="metric-header-line">
-                  <span className="metric-cat-name">BOH LE</span>
-                  <span className="metric-target-ratio">
-                    {formatRatio(weekPlan.boh.currentLe, weekPlan.boh.targetLe)} <small>target</small>
-                  </span>
-                </div>
-                <div className="metric-remaining-stat">
-                  <strong>{weekPlan.boh.remainingHours.toFixed(2)} h</strong> remaining
-                </div>
-                <div className="metric-scheduled-detail">
-                  {weekPlan.boh.scheduledHours} h scheduled / {weekPlan.boh.budgetHours.toFixed(2)} h budget · {weekPlan.boh.eventsWithStaffing}/{weekPlan.boh.totalEvents} events with staffing
-                </div>
+              <div className="labor-metrics-container">
+                {['foh', 'boh'].map(dept => {
+                  const metric = plan[dept];
+                  return <div className="labor-metric-card" key={dept}>
+                    <div className="metric-header-line">
+                      <span className="metric-cat-name">{dept.toUpperCase()} LE</span>
+                      <span className="metric-target-ratio">
+                        {number(metric.currentLe)} / {number(metric.targetLe)} <small>target</small>
+                      </span>
+                    </div>
+                    <div className="metric-remaining-stat">
+                      <strong>{number(metric.budgetHours)} h</strong> budget
+                    </div>
+                    <div className="metric-scheduled-detail">
+                      {metric.totalGuests == null ? 'Guest count unavailable' : `${metric.totalGuests} guests`} · {metric.totalEvents == null ? 'Event count unavailable' : `${metric.totalEvents} events`}
+                    </div>
+                    <div className="metric-scheduled-detail">
+                      Scheduled hours unavailable · Remaining hours unavailable · Staffing coverage unavailable
+                    </div>
+                  </div>;
+                })}
               </div>
             </div>
-          </div>
-
-          {/* This month's plan */}
-          <div className="labor-plan-row monthly-row">
-            <div className="labor-plan-left">
-              <h3 className="labor-plan-heading">{monthPlan.label}</h3>
-              <span className="labor-plan-sub">{monthPlan.dates}</span>
-            </div>
-
-            <div className="labor-metrics-container">
-              {/* Month FOH Card */}
-              <div className="labor-metric-card">
-                <div className="metric-header-line">
-                  <span className="metric-cat-name">FOH LE</span>
-                  <span className="metric-target-ratio" style={{ color: monthPlan.foh.currentLe >= monthPlan.foh.targetLe ? '#15803d' : '#0f172a' }}>
-                    {formatRatio(monthPlan.foh.currentLe, monthPlan.foh.targetLe)} <small>target</small>
-                  </span>
-                </div>
-                <div className="metric-remaining-stat">
-                  <strong>{monthPlan.foh.remainingHours.toFixed(2)} h</strong> remaining
-                </div>
-                <div className="metric-scheduled-detail">
-                  {monthPlan.foh.scheduledHours} h scheduled / {monthPlan.foh.budgetHours.toFixed(2)} h budget · {monthPlan.foh.eventsWithStaffing}/{monthPlan.foh.totalEvents} events with staffing
-                </div>
-              </div>
-
-              {/* Month BOH Card */}
-              <div className="labor-metric-card">
-                <div className="metric-header-line">
-                  <span className="metric-cat-name">BOH LE</span>
-                  <span className="metric-target-ratio" style={{ color: monthPlan.boh.currentLe >= monthPlan.boh.targetLe ? '#15803d' : '#0f172a' }}>
-                    {formatRatio(monthPlan.boh.currentLe, monthPlan.boh.targetLe)} <small>target</small>
-                  </span>
-                </div>
-                <div className="metric-remaining-stat">
-                  <strong>{monthPlan.boh.remainingHours.toFixed(2)} h</strong> remaining
-                </div>
-                <div className="metric-scheduled-detail">
-                  {monthPlan.boh.scheduledHours} h scheduled / {monthPlan.boh.budgetHours.toFixed(2)} h budget · {monthPlan.boh.eventsWithStaffing}/{monthPlan.boh.totalEvents} events with staffing
-                </div>
-              </div>
-            </div>
-          </div>
+          ))}
 
           {/* Included events collapsible link */}
           <div className="included-events-line">
@@ -186,12 +127,31 @@ export default function LaborGoalsAccordion({
               type="button"
               className="btn-included-events"
               onClick={() => setShowEvents(!showEvents)}
+              aria-expanded={showEvents}
+              aria-controls="labor-included-events"
             >
-              <span className={`accordion-caret ${showEvents ? 'open' : ''}`}>▶</span> Included events · {monthPlan.foh.totalEvents}
+              <span className={`accordion-caret ${showEvents ? 'open' : ''}`}>▶</span> Included events · {monthPlan.foh.totalEvents ?? '—'}
             </button>
+            {showEvents && <div id="labor-included-events">
+              {!Array.isArray(includedEvents) || monthPlan.foh.totalEvents == null
+                ? <p>Included events unavailable.</p>
+                : includedEvents.length === 0
+                  ? <p>No events in this accounting period.</p>
+                  : <ul>{includedEvents.map(event => <li key={event.id}>
+                      {eventDate(event.eventDate)} · {event.name || 'Event name unavailable'} · {event.guestCount == null ? 'Guest count unavailable' : `${event.guestCount} guests`}
+                    </li>)}</ul>}
+              <p className="metric-scheduled-detail">Budget includes all listed events. Missing guest counts or targets make the budget unavailable. Staffing metrics require verified scheduled hours.</p>
+            </div>}
           </div>
         </div>
       )}
     </section>
   );
+}
+
+function number(value) { return typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : "—"; }
+
+function eventDate(value) {
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
